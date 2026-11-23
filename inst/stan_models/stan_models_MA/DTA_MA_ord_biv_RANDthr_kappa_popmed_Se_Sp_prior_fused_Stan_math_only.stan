@@ -252,7 +252,7 @@ data {
         //// ---- Priors directly on Sp (c = 1) and Se (c = 2) at chosen cutoffs:
         //// ---- Types 1 and 3 use P = Sp and 1 - Se; types 2 and 4 use Sp and Se:
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior; 2 = prior set 0 through the Se / Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;

@@ -16,7 +16,7 @@ functions {
         ////
         //// ---- NicoSIMD's AVX functions (their bodies in NicoSIMD's user header):
         ////
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
               array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
               data real bound);
         real nico_induced_dirichlet_with_Se_Sp_prior_lpdf(vector C, vector alpha, data int link,
@@ -67,6 +67,7 @@ functions {
         //// (the nico_ functions of the NicoSIMD versions of the included files:)
         real nico_std_normal_log_qf(real x);
         vector nico_std_normal_log_qf(vector x);
+        real nico_std_normal_lcdf(real x);
         real nico_log1m(real x);
         real nico_log1m_exp(real x);
         real nico_Phi(real x);
@@ -109,7 +110,7 @@ functions {
         real nico_normal_lpdf(array[] real y, vector mu, real sigma);
         real nico_normal_lpdf(array[] real y, real mu, vector sigma);
         real nico_normal_lpdf(array[] real y, real mu, real sigma);
-        real nico_lgamma(data real x);
+        real nico_lgamma(real x);
         vector nico_lgamma(vector x);
         real nico_beta_lpdf(real y, data real alpha, data real beta);
         real nico_log_diff_exp(real x, real y);

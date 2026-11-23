@@ -112,7 +112,7 @@ functions {
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
                                 lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lS[j] = std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -171,7 +171,7 @@ functions {
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
                                 lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lS[j] = std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -246,7 +246,7 @@ data {
         //// ---- prior_Se_Sp_link_mean_SD = (0, 1) at every cutoff, i.e. C_k ~ normal(baseline_location_prior, 1) for every k, kept
         //// ---- in rising order (baseline_location_prior = prior_beta_mu_mean[c, 1]; a single chosen cutoff is NOT alpha = 1):
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior; 2 = Set 0 via Se/Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;
@@ -381,24 +381,7 @@ model {
         //// ---- Induced-dirichlet ** Prior ** model:
         ////
         for (c in 1:2) {
-             if (use_Se_Sp_prior == 2 && n_chosen_cutoffs[c] > 0) {
-                    matrix[n_chosen_cutoffs[c], 2] prior_beta_of_this_class = prior_Se_Sp_beta[c][1:n_chosen_cutoffs[c], ];
-                    matrix[n_chosen_cutoffs[c], 2] prior_link_mean_SD_of_this_class = prior_Se_Sp_link_mean_SD[c][1:n_chosen_cutoffs[c], ];
-                    if (c == 2) {
-                         prior_link_mean_SD_of_this_class[, 1] = - prior_link_mean_SD_of_this_class[, 1];
-                         if (Se_Sp_prior_type == 2) {
-                              prior_beta_of_this_class = append_col(prior_beta_of_this_class[, 2],
-                                                                    prior_beta_of_this_class[, 1]);
-                         }
-                    }
-                    vector[n_thr] C_mu_minus_baseline_location_prior = C[c] - baseline_location_prior[c];
-                    target += induced_dirichlet_with_Se_Sp_prior_lupdf(
-                              C_mu_minus_baseline_location_prior | prior_dirichlet_alpha[c],
-                              alpha_of_the_segments[c][1:(n_chosen_cutoffs[c] + 1)],
-                              chosen_cutoffs[c, 1:n_chosen_cutoffs[c]], Se_Sp_prior_type,
-                              prior_Se_Sp_dirichlet_A[c][1:(n_chosen_cutoffs[c] + 1)],
-                              prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
-             } else if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[c] > 0) {
+             if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[c] > 0) {
                     matrix[n_chosen_cutoffs[c], 2] prior_beta_of_this_class = prior_Se_Sp_beta[c][1:n_chosen_cutoffs[c], ];
                     matrix[n_chosen_cutoffs[c], 2] prior_link_mean_SD_of_this_class = prior_Se_Sp_link_mean_SD[c][1:n_chosen_cutoffs[c], ];
                     if (c == 2) {
@@ -428,13 +411,9 @@ model {
                               prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
              } else {
                     vector[n_thr] C_mu_minus_baseline_location_prior = C[c] - baseline_location_prior[c];
-                    vector[n_cat] Ind_Dir_ord_prob;
-                    if (use_probit_link == 1) Ind_Dir_ord_prob = cumul_probs_to_ord_probs(Phi(C_mu_minus_baseline_location_prior));
-                    else                      Ind_Dir_ord_prob = cumul_probs_to_ord_probs(inv_logit(C_mu_minus_baseline_location_prior));
-                    Ind_Dir_ord_prob ~ induced_dirichlet_given_C(
-                                       C_mu_minus_baseline_location_prior,
-                                       prior_dirichlet_alpha[c],
-                                       use_probit_link);
+                    target += induced_dirichlet_given_C_on_the_log_scale_lupdf(
+                              C_mu_minus_baseline_location_prior | prior_dirichlet_alpha[c], use_probit_link)
+                              - (lgamma(sum(prior_dirichlet_alpha[c])) - sum(lgamma(prior_dirichlet_alpha[c])));
              }
         }
         //// 

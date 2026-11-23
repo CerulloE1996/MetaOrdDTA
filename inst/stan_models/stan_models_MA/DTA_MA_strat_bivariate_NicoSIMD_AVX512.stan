@@ -1,5 +1,5 @@
-// NicoSIMD_AVX512 version of DTA_MA_strat_bivariate.stan written by NicoStan (source model md5 d5fbe211aa8b666a70c27bd0eaffbad1; NicoSIMD declarations md5 e3c567fd115d2ccf49ec504688009e6b; writer implementation md5 aef1406a74d6694a1d260c4cd31c7a35)
-// NicoSIMD functions used: exp, log, log1m, log1p_exp, log1m_exp, inv_logit, log_inv_logit, Phi, inv_Phi, tanh, logit, log1m_inv_logit, normal, lgamma, beta, dirichlet, lkj_corr_cholesky, log_diff_exp, std_normal_log_qf
+// NicoSIMD_AVX512 version of DTA_MA_strat_bivariate.stan written by NicoStan (source model md5 de49978e25cbcaf015855027fc23d205; NicoSIMD declarations md5 e66ff8ff811e3e63c41449d24ec30a8b; writer implementation md5 6bb75965331afdf55944ee465bfac0dc)
+// NicoSIMD functions used: exp, log, log1m, log1p_exp, log1m_exp, inv_logit, log_inv_logit, Phi, inv_Phi, tanh, logit, log1m_inv_logit, normal, lgamma, beta, dirichlet, lkj_corr_cholesky, log_diff_exp, std_normal_log_qf, std_normal_lcdf
 
 
 
@@ -63,7 +63,7 @@ functions {
     real nico_normal_lpdf(array[] real y, real mu, vector sigma);
     real nico_normal_lpdf(array[] real y, real mu, real sigma);
     real nico_normal_lpdf(real y, real mu, real sigma);
-    real nico_lgamma(data real x);
+    real nico_lgamma(real x);
     vector nico_lgamma(vector x);
     real nico_beta_lpdf(real y, data real alpha, data real beta);
     real nico_beta_lpdf(vector y, vector alpha, vector beta);
@@ -73,6 +73,7 @@ functions {
     vector nico_log_diff_exp(vector x, vector y);
     real nico_std_normal_log_qf(real x);
     vector nico_std_normal_log_qf(vector x);
+    real nico_std_normal_lcdf(real x);
         ////
         //// ---- Include files to compile the necessary custom (user-defined) Stan functions:
         ////
@@ -119,6 +120,9 @@ transformed data {
     array[n_thr, n_studies] int TN;
     array[n_thr, n_studies] int FP;
     array[n_thr, n_studies] int study_has_thr;
+    // The (threshold, study) pairs that are reported: z has 2 values per pair
+    int n_pairs = 0;
+    array[n_thr, n_studies] int pair_of_thr_and_study;
     
     // Initialize
     for (k in 1:n_thr) {
@@ -199,6 +203,16 @@ transformed data {
     }
     
     print("Studies per threshold: ", n_studies_per_thr);
+    // The index of each reported (threshold, study) pair, threshold by threshold, study by study:
+    for (k in 1:n_thr) {
+        for (s in 1:n_studies) {
+            pair_of_thr_and_study[k, s] = 0;
+            if (study_has_thr[k, s] == 1) {
+                n_pairs += 1;
+                pair_of_thr_and_study[k, s] = n_pairs;
+            }
+        }
+    }
 }
 
 
@@ -209,20 +223,7 @@ parameters {
     array[n_thr] vector[2] mu;  // [threshold][1=sens, 2=spec]
     array[n_thr] cholesky_factor_corr[2] L_Omega;
     array[n_thr] vector<lower=0.0>[2] sigma;
-    array[n_thr, n_studies] vector[2] z;  // random effects
-}
-
-transformed parameters {
-    //// Study-specific logit probabilities
-    array[n_thr, n_studies] vector[2] probit_pi;
-    
-    for (k in 1:n_thr) {
-        for (s in 1:n_studies) {
-            if (study_has_thr[k, s] == 1) {
-                probit_pi[k, s] = mu[k] + diag_pre_multiply(sigma[k], L_Omega[k]) * z[k, s];
-            }
-        }
-    }
+    vector[2 * n_pairs] z;  // random effects: 2 per (threshold, study) pair that is reported
 }
 
 model {
@@ -230,7 +231,7 @@ model {
     for (k in 1:n_thr) {
       
           mu[k, 1:2] ~ nico_normal([prior_mu_mean[1][k], prior_mu_mean[2][k]]',
-                                   [prior_mu_SD[1][k], prior_mu_SD[2][k]]');
+                              [prior_mu_SD[1][k], prior_mu_SD[2][k]]');
           if (n_studies_per_thr[k] > 2) { 
             
                 sigma[k, 1:2] ~ nico_normal(0, 0.5); 
@@ -249,28 +250,26 @@ model {
           } else { 
                 sigma[k, 1:2] ~ nico_normal(0.0, 1.0);
           }
-            
-          // Random effects for studies with this threshold
-          for (s in 1:n_studies) {
-               // if (study_has_thr[k, s] == 1) {
-                  z[k, s] ~ nico_normal(0, 1);
-               // }
-          }
           
     }
+    // Random effects of the studies that report each threshold
+    z ~ nico_normal(0, 1);
     //// ---- Likelihood:
     for (k in 1:n_thr) {
         for (s in 1:n_studies) {
             if (study_has_thr[k, s] == 1) {
               
+                //// Study-specific probit probabilities
+                int index_of_the_pair = pair_of_thr_and_study[k, s];
+                vector[2] probit_pi = mu[k] + diag_pre_multiply(sigma[k], L_Omega[k]) * z[(2 * index_of_the_pair - 1):(2 * index_of_the_pair)];
                 int n_diseased = TP[k, s] + FN[k, s];
                 int n_nondiseased = TN[k, s] + FP[k, s];
                 
                 if (n_diseased > 0) {
-                    TP[k, s] ~ binomial(n_diseased, nico_Phi(probit_pi[k, s, 1]));
+                    TP[k, s] ~ binomial(n_diseased, nico_Phi(probit_pi[1]));
                 }
                 if (n_nondiseased > 0) {
-                    TN[k, s] ~ binomial(n_nondiseased, nico_Phi(probit_pi[k, s, 2]));
+                    TN[k, s] ~ binomial(n_nondiseased, nico_Phi(probit_pi[2]));
                 }
                 
             }
@@ -343,6 +342,7 @@ generated quantities {
         //     // }
         // }
 }
+
 
 
 

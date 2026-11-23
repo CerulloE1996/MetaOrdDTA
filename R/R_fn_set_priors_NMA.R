@@ -89,10 +89,10 @@ R_fn_set_priors_NMA <- function(  priors,
                                                                       rep(list( matrix(1.0*mult, nrow = 2, ncol = n_covariates_max) ), n_index_tests))
                     ##
                     priors$prior_beta_tau_SD <- if_null_then_set_to(priors$prior_beta_tau_SD, 
-                                                                    array(1.0*mult, dim = c(n_index_tests, 2)))
+                                                                    array(0.5*mult, dim = c(n_index_tests, 2)))
                     ##
                     priors$prior_beta_sigma_SD <- if_null_then_set_to(priors$prior_beta_sigma_SD, 
-                                                                      rep(1.0*mult, 2))
+                                                                      rep(0.5*mult, 2))
                     ##
                     ## ---- Set priors for raw scales ("gamma"):
                     ##
@@ -107,10 +107,10 @@ R_fn_set_priors_NMA <- function(  priors,
                     }
                     ##
                     priors$prior_raw_scale_tau_SD <- if_null_then_set_to( priors$prior_raw_scale_tau_SD, 
-                                                                          array(1.0*mult, dim = c(n_index_tests, 2)))
+                                                                          array(0.5*mult, dim = c(n_index_tests, 2)))
                     ##
                     priors$prior_raw_scale_sigma_SD <- if_null_then_set_to( priors$prior_raw_scale_sigma_SD, 
-                                                                            rep(1.0*mult, 2))
+                                                                            rep(0.5*mult, 2))
                     ##
                     ## ---- Set priors for box-cox (one lambda per class and index test):
                     ##
@@ -142,10 +142,10 @@ R_fn_set_priors_NMA <- function(  priors,
                                 ##
                                 priors$prior_beta_tau_SD <- if_null_then_set_to(priors$prior_beta_tau_SD, 
                                                                                 array(dim = c(n_index_tests, 2), 
-                                                                                      1.0*mult)) ## 0.5*mult))
+                                                                                      0.5*mult))
                                 ##
                                 priors$prior_beta_sigma_SD <- if_null_then_set_to(priors$prior_beta_sigma_SD, 
-                                                                                  rep(1.0*mult, 2)) ## rep(0.5*mult, 2))
+                                                                                  rep(0.5*mult, 2))
                                 ##
                                 ## ---- Set default priors for the between-study corr matricex for beta ("beta_L_Omega") and "raw_scale_L_Omega"):
                                 ##
@@ -215,10 +215,10 @@ R_fn_set_priors_NMA <- function(  priors,
                                                                                rep(list(vec), n_index_tests))
                                 ##
                                 priors$prior_beta_tau_SD   <- c(if_null_then_set_to(priors$prior_beta_tau_SD,
-                                                                                    array(dim = c(n_index_tests, 1), 1.0*mult)))
+                                                                                    array(dim = c(n_index_tests, 1), 0.5*mult)))
                                 ##
                                 priors$prior_beta_sigma_SD <- c(if_null_then_set_to(priors$prior_beta_sigma_SD,
-                                                                                    rep(1.0*mult, 1)))
+                                                                                    rep(0.5*mult, 1)))
                                 ##
                                 ## ---- Priors for raw_scale ("gamma"):
                                 ##
@@ -233,10 +233,10 @@ R_fn_set_priors_NMA <- function(  priors,
                                                                                               rep(list(vec), n_index_tests))
                                           ##
                                           priors$prior_raw_scale_tau_SD   <-  if_null_then_set_to(priors$prior_raw_scale_tau_SD,
-                                                                                                   rep(1.0*mult, n_index_tests))
+                                                                                                   rep(0.5*mult, n_index_tests))
                                           ##
                                           priors$prior_raw_scale_sigma_SD <-  if_null_then_set_to(priors$prior_raw_scale_sigma_SD,
-                                                                                                   1.0*mult)
+                                                                                                   0.5*mult)
                                       
                                 } else {
                                   
@@ -252,10 +252,10 @@ R_fn_set_priors_NMA <- function(  priors,
                                                                                               rep(list(vec), n_index_tests))
                                           ##
                                           priors$prior_raw_scale_tau_SD   <- if_null_then_set_to(priors$prior_raw_scale_tau_SD,
-                                                                                                 rep(val*mult, n_index_tests))
+                                                                                                 rep(0.5*mult, n_index_tests))
                                           ##
                                           priors$prior_raw_scale_sigma_SD <- if_null_then_set_to(priors$prior_raw_scale_sigma_SD,
-                                                                                                 val*mult)
+                                                                                                 0.5*mult)
                                       
                                 }
                                 ##

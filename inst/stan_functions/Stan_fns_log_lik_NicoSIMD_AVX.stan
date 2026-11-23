@@ -1,4 +1,4 @@
-// NicoSIMD version of Stan_fns_log_lik.stan written by NicoStan (included file md5 450564df30bff60923f90e7297f491d9; NicoSIMD declarations md5 7f272e2ac00d6303123b13fb8f59653e; writer implementation md5 f6843a34264d79c6ed96effa2d04b0c4)
+// NicoSIMD version of Stan_fns_log_lik.stan written by NicoStan (included file md5 4a18fb119e46fb18ae72b067668d5978; NicoSIMD declarations md5 e66ff8ff811e3e63c41449d24ec30a8b; writer implementation md5 6bb75965331afdf55944ee465bfac0dc)
 
 
 real min_reals( real a, real b) { 
@@ -92,27 +92,22 @@ real compute_log_lik_binomial_fact_lp(    array[] matrix latent_surv,
           real log_lik = 0.0;
           for (c in 1:2) {
                 ////
-                //// ---- First compute conditional probs (from the log survival probs, no tail cut off):
+                matrix[n_studies, n_thr] surv_prob;
+                if (use_probit_link == 1) surv_prob = safe_Phi(latent_surv[c]);
+                else                      surv_prob = nico_inv_logit(latent_surv[c]);
+                ////
+              
+                ////
+                //// ---- First compute conditional probs:
                 ////
                 for (s in 1:n_studies) {
                    if (K_fold_CV_indicator[s] == 1) {
-                       vector[n_obs_cutpoints[s]] log_surv_prob;
-                       for (k in 1:n_obs_cutpoints[s]) {
-                                  real latent = latent_surv[c][s, k];
-                                  if (use_probit_link == 1) {
-                                        log_surv_prob[k] = (latent > -30.0) ? nico_log(nico_Phi(latent)) :
-                                                                              std_normal_lcdf(latent);
-                                  } else {
-                                        log_surv_prob[k] = nico_log_inv_logit(latent);
-                                  }
-                       }
-                       ////
                        vector[n_obs_cutpoints[s]] cond_prob;
                        ////
-                       cond_prob[1] = nico_exp(log_surv_prob[1]);
+                       cond_prob[1] = surv_prob[s, 1];
                        ////
                        for (k in 2:n_obs_cutpoints[s]) {
-                                  cond_prob[k] = nico_exp(log_surv_prob[k] - log_surv_prob[k - 1]);
+                                  cond_prob[k] = surv_prob[s, k] / surv_prob[s, k - 1];
                        }
                        ////
                        //// ---- Likelihood:
@@ -203,32 +198,29 @@ real compute_NMA_log_lik_binomial_fact_lp(    array[] matrix latent_surv,
 ) {
         
           ////
+          array[2] matrix[n_studies, n_thr] surv_prob;
           array[2] matrix[n_studies, n_thr] cond_prob;
+          ////
+          //// ---- Calculate surv  probabilities:
+          ////
+          for (c in 1:2) {
+              if (use_probit_link == 1) surv_prob[c] = safe_Phi(latent_surv[c]);
+              else                      surv_prob[c] = nico_inv_logit(latent_surv[c]);
+          }
           ////
           //// ---- Factorised binomial Likelihood:
           ////
           real log_lik = 0.0;
           for (c in 1:2) {
                 ////
-                //// ---- First compute conditional probs (from the log survival probs, no tail cut off):
+                //// ---- First compute conditional probs:
                 ////
                 for (s in 1:n_studies) {
                    if (indicator_index_test_t_in_study[s] == 1) {
-                           vector[n_obs_cutpoints[s]] log_surv_prob;
-                           for (k in 1:n_obs_cutpoints[s]) {
-                                      real latent = latent_surv[c][s, k];
-                                      if (use_probit_link == 1) {
-                                            log_surv_prob[k] = (latent > -30.0) ? nico_log(nico_Phi(latent)) :
-                                                                                  std_normal_lcdf(latent);
-                                      } else {
-                                            log_surv_prob[k] = nico_log_inv_logit(latent);
-                                      }
-                           }
-                           ////
-                           cond_prob[c][s, 1] = nico_exp(log_surv_prob[1]);
+                           cond_prob[c][s, 1] = surv_prob[c][s, 1];
                            ////
                            for (k in 2:n_obs_cutpoints[s]) {
-                                      cond_prob[c][s, k] = nico_exp(log_surv_prob[k] - log_surv_prob[k - 1]);
+                                      cond_prob[c][s, k] = surv_prob[c][s, k] / surv_prob[c][s, k - 1];
                            }
                    }
                 }

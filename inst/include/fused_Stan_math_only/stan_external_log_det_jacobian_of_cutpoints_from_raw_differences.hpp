@@ -341,8 +341,8 @@ inline void eval_class_cutpoint_prior(
         total += std::lgamma(sum_a) - sum_lg;
     }
 
-    if (use_Se_Sp_prior >= 1 && m_c > 0) {
-        for (int j = 0; j < m_c; ++j) {
+    if (use_Se_Sp_prior == 1 && m_c > 0) {
+        for (int j = 0; j < m_c; j++) {
             const int p0 = chosen_c[j] - 1;
             if (p0 < 0 || p0 >= K) {
                 throw std::domain_error("fused_ord_biv_fixedthr_model_lp: chosen_cutoffs out of bounds");
@@ -354,53 +354,49 @@ inline void eval_class_cutpoint_prior(
         double* x_ch = scratch_buf;
         sp_buf.place(x_ch + m_c, m_c);
 
-        if (use_Se_Sp_prior == 2) {
-            for (int j = 0; j < m_c; ++j) x_ch[j] = cb.x_shift[cb.chosen_idx[j]];
-            Se_Sp::values_of_the_hyperparameters(
-                "fused_ord_biv_fixedthr_model_lp",
-                alpha_seg_c.head(m_c + 1), Se_Sp_prior_type,
-                dir_A_c.head(m_c + 1), beta_td_c.topRows(m_c), link_ms_td_c.topRows(m_c),
-                sp_buf);
+        //// use_Se_Sp_prior == 1: log_f + Se_Sp_prior at x_chosen = C[chosen] - Xbeta_baseline
+        double xbeta_base = 0.0;
+        for (int i = 0; i < n_cov; i++) {
+            xbeta_base += baseline_case[i] * beta_mu_row[i];
+        }
+        for (int j = 0; j < m_c; j++) {
+            x_ch[j] = C_val[cb.chosen_idx[j]] - xbeta_base;
+        }
+        const int type_of_H = (Se_Sp_prior_type == 1 || Se_Sp_prior_type == 2) ? Se_Sp_prior_type : 4;
+        Eigen::Matrix<double, -1, 1> ones_unused = Eigen::Matrix<double, -1, 1>::Ones(m_c + 1);
+        Se_Sp::values_of_the_hyperparameters( "fused_ord_biv_fixedthr_model_lp",
+                                              ones_unused,
+                                              type_of_H,
+                                              dir_A_c.head(m_c + 1),
+                                              beta_td_c.topRows(m_c),
+                                              link_ms_td_c.topRows(m_c),
+                                              sp_buf);
+        if (type_of_H == 1) {
             if (!Se_Sp::values_of_one_set(x_ch, link, sp_buf)) {
-                throw std::domain_error("fused_ord_biv_fixedthr_model_lp: cutpoints at chosen cutoffs not increasing");
+                throw std::domain_error("fused_ord_biv_fixedthr_model_lp: x_chosen is not increasing");
             }
-            total += Se_Sp::dirichlet_of_the_segments(sp_buf.segments, sp_buf.log_q, sp_buf.log_f, m_c,
-                                                      include_consts, -1.0, cb.d_x_chosen, nullptr);
-            total += Se_Sp::Se_Sp_prior(x_ch, link, Se_Sp_prior_type, sp_buf,
-                                        include_consts, false, cb.d_x_chosen);
-            cb.add_se_sp_to_C = is_var_C;
         } else {
-            // use_Se_Sp_prior == 1: log_f + Se_Sp_prior at x_chosen = C[chosen] - Xbeta_baseline
-            double xbeta_base = 0.0;
-            for (int i = 0; i < n_cov; ++i) xbeta_base += baseline_case[i] * beta_mu_row[i];
-            for (int j = 0; j < m_c; ++j) x_ch[j] = C_val[cb.chosen_idx[j]] - xbeta_base;
-            const int type_of_H = (Se_Sp_prior_type == 1 || Se_Sp_prior_type == 2) ? Se_Sp_prior_type : 4;
-            Eigen::VectorXd ones_unused = Eigen::VectorXd::Ones(m_c + 1);
-            Se_Sp::values_of_the_hyperparameters(
-                "fused_ord_biv_fixedthr_model_lp",
-                ones_unused, type_of_H,
-                dir_A_c.head(m_c + 1), beta_td_c.topRows(m_c), link_ms_td_c.topRows(m_c),
-                sp_buf);
-            if (type_of_H == 1) {
-                if (!Se_Sp::values_of_one_set(x_ch, link, sp_buf)) {
-                    throw std::domain_error("fused_ord_biv_fixedthr_model_lp: x_chosen is not increasing");
-                }
-            } else {
-                Se_Sp::values_of_one_set_in_any_order(x_ch, link, sp_buf);
+            Se_Sp::values_of_one_set_in_any_order(x_ch, link, sp_buf);
+        }
+        for (int j = 0; j < m_c; j++) {
+            total += sp_buf.log_f[j];
+            cb.d_x_chosen[j] += (link == 1) ? -x_ch[j] : (std::exp(sp_buf.lS[j]) - std::exp(sp_buf.lF[j]));
+        }
+        total += Se_Sp::Se_Sp_prior( x_ch,
+                                     link,
+                                     type_of_H,
+                                     sp_buf,
+                                     include_consts,
+                                     false,
+                                     cb.d_x_chosen);
+        cb.add_se_sp_to_C = is_var_C;
+        cb.add_se_sp_to_beta_mu = is_var_beta_mu;
+        if (is_var_beta_mu) {
+            double s = 0.0;
+            for (int j = 0; j < m_c; j++) {
+                s += cb.d_x_chosen[j];
             }
-            for (int j = 0; j < m_c; ++j) {
-                total += sp_buf.log_f[j];
-                cb.d_x_chosen[j] += (link == 1) ? -x_ch[j] : (std::exp(sp_buf.lS[j]) - std::exp(sp_buf.lF[j]));
-            }
-            total += Se_Sp::Se_Sp_prior(x_ch, link, type_of_H, sp_buf,
-                                        include_consts, false, cb.d_x_chosen);
-            cb.add_se_sp_to_C = is_var_C;
-            cb.add_se_sp_to_beta_mu = is_var_beta_mu;
-            if (is_var_beta_mu) {
-                double s = 0.0;
-                for (int j = 0; j < m_c; ++j) s += cb.d_x_chosen[j];
-                cb.sum_d_x_chosen = s;
-            }
+            cb.sum_d_x_chosen = s;
         }
     }
     (void)c_idx;
@@ -473,7 +469,7 @@ fused_construct_C(const T_C_raw& C_raw, const int softplus, std::ostream* /*pstr
 
 // ---- 2) Single fused O_biv_FC model_lp kernel:
 //         Fuses beta_mu normal + beta_SD normal + 2x2 LKJ-Cholesky + beta_z std_normal +
-//         raw_C_to_C log-det-J (both classes) + Induced-Dirichlet (+ Se/Sp prior for use_Se_Sp_prior 1/2) +
+//         raw_C_to_C log-det-J (both classes) + Induced-Dirichlet (+ Se/Sp prior for use_Se_Sp_prior == 1) +
 //         flattened Binomial cumulative-link likelihood into ONE autodiff callback node.
 template <bool propto__,
           typename T_bmu, typename T_bsd, typename T_L, typename T_bz,

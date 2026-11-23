@@ -2130,10 +2130,7 @@ nico_ord_biv_rc_priors_lpdf(
     // 1) Allocate compact double scratch on stack (or arena for partials kept for reverse)
     const int n_cov_tot = n_cov_nd + n_cov_d;
     const int mc[2] = {n_chosen_cutoffs[0], n_chosen_cutoffs[1]};
-    const int M_tot = (use_Se_Sp_prior == 1) ? (mc[0] + mc[1])
-                    : ((use_Se_Sp_prior == 2)
-                       ? (((mc[0] > 0) ? n_thr : 0) + ((mc[1] > 0) ? n_thr : 0))
-                       : 0);
+    const int M_tot = (use_Se_Sp_prior == 1) ? (mc[0] + mc[1]) : 0;
     const int m_max = std::max(1, std::max(mc[0], mc[1]));
     const int bz_cnt = 2 * n_studies;
     const int max_n = std::max(M_tot, 1);
@@ -2528,117 +2525,6 @@ nico_ord_biv_rc_priors_lpdf(
                 }
             }
             off_m += m;
-        }
-    } else {
-        // use_Se_Sp_prior == 2
-        int active_cls[2], n_act = 0;
-        const double* cum_ptrs[2];
-        double a0_ptrs[2], lk_ptrs[2];
-        int m_ptrs[2];
-        std::vector<int> all_cuts(n_thr);
-        for (int k = 0; k < n_thr; ++k) all_cuts[k] = k + 1;
-        const int* cuts_ptrs[2];
-        for (int c = 0; c < 2; ++c) {
-            if (mc[c] > 0) {
-                active_cls[n_act] = c;
-                cum_ptrs[n_act] = cum_alpha[c];
-                a0_ptrs[n_act] = alpha_0[c];
-                lk_ptrs[n_act] = lk_val[c];
-                m_ptrs[n_act] = n_thr;
-                cuts_ptrs[n_act] = all_cuts.data();
-                ++n_act;
-            } else {
-                eval_dirichlet_phi(c);
-            }
-        }
-        std::vector<double> p_vec(2 * M_tot + 4 * M_tot);
-        std::vector<unsigned char> refl_v(std::max(1, M_tot));
-        double* pop_all = p_vec.data();
-        double* logJ_all = pop_all + M_tot;
-        double* dc_da = logJ_all + M_tot;
-        double* dc_db = dc_da + M_tot;
-        double* dj_da = dc_db + M_tot;
-        double* dj_db = dj_da + M_tot;
-        std::vector<double> med_scr(std::max(1, 14 * M_tot + 32));
-        cmf::medians_and_log_J_packed_raw<alpha_var>(
-            cum_ptrs, a0_ptrs, lk_ptrs, cuts_ptrs, m_ptrs, n_act, M_tot, use_probit_link,
-            pop_all, logJ_all, dc_da, dc_db, dj_da, dj_db, refl_v.data(), med_scr.data());
-
-        int off_m = 0;
-        for (int ai = 0; ai < n_act; ++ai) {
-            const int c = active_cls[ai];
-            const int m = mc[c];
-            const double* pop_c = pop_all + off_m;
-            const double* lj_c = logJ_all + off_m;
-            for (int k = 0; k < n_thr; ++k) total += lj_c[k];
-
-            std::vector<double> ind_buf(5 * n_thr + (n_cat) + 2 * m + 64 + Se_Sp::buffers_of_the_Se_Sp_prior::n_values(m));
-            double* p_alpha = ind_buf.data();
-            double* F_b = p_alpha + n_cat;
-            double* p_b = F_b + n_thr;
-            double* log_p_b = p_b + n_cat;
-            double* J_b = log_p_b + 2 * n_thr + 1;
-            double* pop_ch = J_b + n_thr;
-            double* d_pop_ch = pop_ch + m;
-            double* sp_raw = d_pop_ch + m;
-            for (int j = 0; j < n_cat; ++j) p_alpha[j] = stan::math::value_of(prior_dirichlet_alpha[c].coeff(j));
-            for (int j = 0; j < m; ++j) {
-                const int cj = chosen_cutoffs[c][j];
-                if (cj < 1 || cj > n_thr || (j > 0 && cj <= chosen_cutoffs[c][j - 1])) {
-                    throw std::domain_error(std::string(fn_name) + ": chosen_cutoffs invalid");
-                }
-                pop_ch[j] = pop_c[cj - 1];
-                d_pop_ch[j] = 0.0;
-            }
-            double sum_id = 0.0;
-            if (!prior::forward_pass<!propto>(pop_c, p_alpha, use_probit_link, n_thr, F_b, p_b, log_p_b, J_b, sum_id)) {
-                Eigen::Matrix<double, -1, 1> pv(n_cat);
-                for (int j = 0; j < n_cat; ++j) pv[j] = std::exp(log_p_b[j]);
-                prior::run_the_checks_of_Stan(pv, Eigen::Map<const Eigen::Matrix<double, -1, 1>>(p_alpha, n_cat));
-            }
-            total += sum_id;
-            if constexpr (!propto) {
-                double sum_pa = 0.0, sum_lpa = 0.0;
-                for (int j = 0; j < n_cat; ++j) { sum_pa += p_alpha[j]; sum_lpa += std::lgamma(p_alpha[j]); }
-                total += std::lgamma(sum_pa) - sum_lpa;
-            }
-            Se_Sp::buffers_of_the_Se_Sp_prior sbuf;
-            sbuf.place(sp_raw, m);
-            Se_Sp::values_of_the_hyperparameters(
-                fn_name, alpha_of_the_segments[c].head(m + 1), Se_Sp_prior_type,
-                prior_Se_Sp_dirichlet_A[c].head(m + 1),
-                prior_beta_td[c].topRows(m),
-                prior_link_mean_SD_td[c].topRows(m), sbuf);
-            if (!Se_Sp::values_of_one_set(pop_ch, use_probit_link, sbuf)) {
-                throw std::domain_error(std::string(fn_name) + ": chosen cutpoints not increasing");
-            }
-            total += Se_Sp::dirichlet_of_the_segments(sbuf.segments, sbuf.log_q, sbuf.log_f, m, !propto, -1.0, d_pop_ch, nullptr);
-            total += Se_Sp::Se_Sp_prior(pop_ch, use_probit_link, Se_Sp_prior_type, sbuf, !propto, false, d_pop_ch);
-
-            if constexpr (kap_var) d_kap[c] += static_cast<double>(n_thr) / kap_val[c];
-            if constexpr (alpha_var) {
-                std::vector<double> d_pop(n_thr), ratios(2 * n_thr), da(n_cat + 1, 0.0);
-                prior::reverse_pass(pop_c, p_alpha, use_probit_link, n_thr, F_b, p_b, log_p_b, 1.0,
-                                    d_pop.data(), ratios.data(), ratios.data() + n_thr);
-                for (int j = 0; j < m; ++j) d_pop[chosen_cutoffs[c][j] - 1] += d_pop_ch[j];
-                for (int k = 0; k < n_thr; ++k) {
-                    const int idx = off_m + k;
-                    const double ac = d_pop[k];
-                    double d_araw, d_braw;
-                    if (refl_v[idx] == 0) {
-                        d_araw = ac * dc_da[idx] + dj_da[idx];
-                        d_braw = ac * dc_db[idx] + dj_db[idx];
-                    } else {
-                        d_araw = -ac * dc_db[idx] + dj_db[idx];
-                        d_braw = -ac * dc_da[idx] + dj_da[idx];
-                    }
-                    da[0] += d_araw;
-                    da[k + 1] += d_braw - d_araw;
-                }
-                double run = 0.0;
-                for (int i = 0; i < n_cat; ++i) { run += da[i]; d_alpha[c * n_cat + i] += run; }
-            }
-            off_m += n_thr;
         }
     }
 

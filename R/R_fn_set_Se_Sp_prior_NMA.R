@@ -17,6 +17,33 @@ R_fn_set_Se_Sp_prior_NMA <-  function(priors,
 
       n_thr_max <-  max(n_thr)
       ##
+      ## ---- the fields of the Se / Sp prior converted to the Jones model's parameters, per test (off unless set):
+      ##
+      if (is.null(priors$use_converted_Se_Sp_prior)) priors$use_converted_Se_Sp_prior <-  0
+      if (is.null(priors$prior_converted_mean)) priors$prior_converted_mean <-  array(0, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_converted_SD)) priors$prior_converted_SD <-  array(1, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_converted_L_Omega)) {
+            priors$prior_converted_L_Omega <-  array(0, dim = c(n_index_tests, 2, 3, 3))
+            for (index_on_the_diagonal in 1:3) {
+                  priors$prior_converted_L_Omega[, , index_on_the_diagonal, index_on_the_diagonal] <-  1
+            }
+      }
+      ##
+      ## ---- the fields of the one-hill Se / Sp prior of the Jones model, per test (off unless set):
+      ##
+      if (is.null(priors$use_one_hill_Se_Sp_prior)) priors$use_one_hill_Se_Sp_prior <-  0
+      if (is.null(priors$prior_one_hill_mean)) priors$prior_one_hill_mean <-  array(0, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_one_hill_SD)) priors$prior_one_hill_SD <-  array(1, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_one_hill_L_Omega)) {
+            priors$prior_one_hill_L_Omega <-  array(0, dim = c(n_index_tests, 2, 3, 3))
+            for (index_on_the_diagonal in 1:3) {
+                  priors$prior_one_hill_L_Omega[, , index_on_the_diagonal, index_on_the_diagonal] <-  1
+            }
+      }
+      if (is.null(priors$prior_one_hill_skew)) priors$prior_one_hill_skew <-  array(0, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_one_hill_log_tail)) priors$prior_one_hill_log_tail <-  array(0, dim = c(n_index_tests, 2, 3))
+      if (is.null(priors$prior_one_hill_bend)) priors$prior_one_hill_bend <-  array(0, dim = c(n_index_tests, 2, 2))
+      ##
       ## ---- the fields of every test with the prior off (the model's own prior on the cutpoints):
       ##
       Se_Sp_prior <-  priors[["Se_Sp_prior"]]

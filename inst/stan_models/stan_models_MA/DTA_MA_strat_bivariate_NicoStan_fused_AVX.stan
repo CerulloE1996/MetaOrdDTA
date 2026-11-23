@@ -25,7 +25,7 @@ functions {
     real nico_normal_lpdf(array[] real y, real mu, real sigma);
     real nico_normal_lpdf(real y, real mu, real sigma);
     real nico_lkj_corr_cholesky_lpdf(matrix L, data real eta);
-    real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+    real nico_binomial_counts_above_cuts_cumul_link_lpmf(
           array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
           data real bound);
     real nico_strat_bivariate_priors_lpdf(

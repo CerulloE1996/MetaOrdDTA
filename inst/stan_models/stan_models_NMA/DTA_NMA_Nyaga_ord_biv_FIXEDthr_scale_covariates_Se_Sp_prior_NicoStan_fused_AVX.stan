@@ -9,7 +9,7 @@
 //// The same model as MetaOrdDTA's DTA_NMA_Nyaga_ord_biv_FIXEDthr.stan (unchanged; its replaced lines kept here,
 //// commented out), for NicoStan with NicoSIMD's AVX functions (MetaOrdDTA's NicoStan option; one file for AVX2
 //// and AVX-512): the likelihood of every reported cutpoint of every test, study and class in ONE autodiff node
-//// (NicoSIMD's general nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf, the same node
+//// (NicoSIMD's general nico_binomial_counts_above_cuts_cumul_link_lpmf, the same node
 //// as the MA models' and as Paper 1's chunked network meta-analysis's), the induced Dirichlet of each test's
 //// cutpoints as NicoSIMD's general nico_induced_dirichlet_with_Se_Sp_prior_lpdf, the normal priors and
 //// the standard normal random effects as nico_normal, and the exp() (or softplus) of the cutpoints' raw
@@ -38,23 +38,24 @@ functions {
         //// ---- NicoSIMD's AVX functions (declared without a body; stanc --allow-undefined, with NicoSIMD's
         ////      stan_external_functions_of_NicoSIMD.hpp as the user header):
         ////
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
               array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
               data real bound);
         real nico_induced_dirichlet_with_Se_Sp_prior_lpdf(vector C, vector alpha, data int link,
                                                           data real location);
-        real nico_induced_dirichlet_with_Se_Sp_prior_lpdf(vector C, vector alpha, data int link,
-                                                          data real location, vector alpha_of_the_segments,
-                                                          data array[] int chosen_cutoffs,
-                                                          data int Se_Sp_prior_type,
-                                                          vector prior_Se_Sp_dirichlet_A, matrix prior_Se_Sp_beta,
-                                                          matrix prior_Se_Sp_link_mean_SD);
+        real nico_Se_Sp_prior_at_chosen_cutoffs_lpdf(vector C_at_chosen, data int Se_Sp_prior_type,
+                                                     vector prior_Se_Sp_dirichlet_A,
+                                                     matrix prior_Se_Sp_beta,
+                                                     matrix prior_Se_Sp_link_mean_SD,
+                                                     data int use_probit_link);
+        real nico_log_Set0_marginal_at_chosen_cutoffs(vector x_chosen, vector alpha_of_the_segments,
+                                                      real v0, data int use_probit_link);
         vector nico_exp(vector x);
         vector nico_log1p_exp(vector x);
         vector nico_log_inv_logit(vector x);
         vector nico_log1m_inv_logit(vector x);
-        real nico_log_det_jacobian_of_cutpoints_from_raw_differences(vector C_raw, data int softplus);
-        real nico_log_det_jacobian_of_cutpoints_from_raw_differences(matrix C_raw, data int softplus);
+        real nico_log_det_jac_of_cuts_from_raw_diffs(vector C_raw, data int softplus);
+        real nico_log_det_jac_of_cuts_from_raw_diffs(matrix C_raw, data int softplus);
         array[] matrix nico_map_latent_surv_to_fixed_hetero_C(data array[] vector C,
                                                               data matrix locations, data matrix scales,
                                                               data int n_studies, data array[] int n_obs_cutpoints,
@@ -85,6 +86,7 @@ functions {
         real nico_log_inv_logit(real x);
         real nico_log1m_inv_logit(real x);
         //// (the nico_ functions of the NicoSIMD versions of the included files:)
+        real nico_std_normal_lcdf(real x);
         real nico_std_normal_log_qf(real x);
         vector nico_std_normal_log_qf(vector x);
         real nico_log1m_exp(real x);
@@ -130,7 +132,7 @@ functions {
         real nico_normal_lpdf(array[] real y, vector mu, real sigma);
         real nico_normal_lpdf(array[] real y, real mu, vector sigma);
         real nico_normal_lpdf(array[] real y, real mu, real sigma);
-        real nico_lgamma(data real x);
+        real nico_lgamma(real x);
         vector nico_lgamma(vector x);
         real nico_beta_lpdf(real y, data real alpha, data real beta);
         real nico_log_diff_exp(real x, real y);
@@ -464,14 +466,6 @@ transformed parameters {
                                 C_vec_test_t[k] = C_vec_test_t[k - 1] + increments_of_the_cutpoints[k - 1];
                           }
                     }
-                    //// (under the Se / Sp prior: cutpoints relative to the intercept of the baseline case of test t)
-                    if (use_Se_Sp_prior == 1) {
-                          C_vec_test_t += (c == 1) ?
-                                dot_product(baseline_case_nd[t][1:n_covariates_nd[t]],
-                                            to_vector(beta_mu[t][1, 1:n_covariates_nd[t]])) :
-                                dot_product(baseline_case_d[t][1:n_covariates_d[t]],
-                                            to_vector(beta_mu[t][2, 1:n_covariates_d[t]]));
-                    }
                     C_vec[c] = update_test_values(C_vec[c], C_vec_test_t, start_index, end_index, t);
               }
           }
@@ -583,6 +577,11 @@ model {
                   vector[n_thr_t] C_vec_t = get_test_values(
                                             C_vec[c], start_index, end_index, t);
                   vector[n_thr_t] C_shifted = C_vec_t - C_anchor[t, c];
+                  //// (as induced_dirichlet_given_C; anchor 0.0 on C_shifted = C - C_anchor, i.e. the anchor
+                  ////  is C_anchor = the prior mean of the intercept, prior_beta_mu_mean[t][c, 1])
+                  target += nico_induced_dirichlet_with_Se_Sp_prior_lupdf(
+                            C_shifted | to_vector(prior_dirichlet_alpha[c][t, 1:n_cat_t]),
+                            use_probit_link, 0.0);
                   if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[t, c] > 0) {
                        matrix[n_chosen_cutoffs[t, c], 2] prior_link_mean_SD_of_this_class =
                             prior_Se_Sp_link_mean_SD[t, c][1:n_chosen_cutoffs[t, c], ];
@@ -600,27 +599,33 @@ model {
                                         to_vector(beta_mu[t][1, 1:n_covariates_nd[t]])) :
                             dot_product(baseline_case_d[t][1:n_covariates_d[t]],
                                         to_vector(beta_mu[t][2, 1:n_covariates_d[t]]));
+                       real v0 = (c == 1) ?
+                            dot_self(baseline_case_nd[t][1:n_covariates_nd[t]] .*
+                                     to_vector(prior_beta_mu_SD[t][1, 1:n_covariates_nd[t]])) :
+                            dot_self(baseline_case_d[t][1:n_covariates_d[t]] .*
+                                     to_vector(prior_beta_mu_SD[t][2, 1:n_covariates_d[t]]));
                        //// (the scale of the baseline case: the Se / Sp prior is on the baseline case's Se / Sp)
-                       real Xscale_baseline = (c == 1) ?
-                            nico_exp(dot_product(baseline_case_nd[t][2:n_covariates_nd[t]],
-                                            to_vector(gamma_log_scale[t][1, 1:(n_covariates_nd[t] - 1)]))) :
-                            nico_exp(dot_product(baseline_case_d[t][2:n_covariates_d[t]],
-                                            to_vector(gamma_log_scale[t][2, 1:(n_covariates_d[t] - 1)])));
-                       target += nico_induced_dirichlet_with_Se_Sp_prior_lupdf(
-                                 (C_vec_t - Xbeta_baseline) / Xscale_baseline |
-                                 to_vector(prior_dirichlet_alpha[c][t, 1:n_cat_t]),
-                                 use_probit_link, 0.0,
-                                 alpha_of_the_segments[t, c][1:(n_chosen_cutoffs[t, c] + 1)],
-                                 chosen_cutoffs[t, c, 1:n_chosen_cutoffs[t, c]], Se_Sp_prior_type,
-                                 prior_Se_Sp_dirichlet_A[t, c][1:(n_chosen_cutoffs[t, c] + 1)],
-                                 prior_beta_of_this_class,
-                                 prior_link_mean_SD_of_this_class);
-                  } else {
-                       //// (as induced_dirichlet_given_C; anchor 0.0 on C_shifted = C - C_anchor, i.e. the anchor
-                       ////  is C_anchor = the prior mean of the intercept, prior_beta_mu_mean[t][c, 1])
-                       target += nico_induced_dirichlet_with_Se_Sp_prior_lupdf(
-                                 C_shifted | to_vector(prior_dirichlet_alpha[c][t, 1:n_cat_t]),
-                                 use_probit_link, 0.0);
+                       real log_Xscale_baseline = (c == 1) ?
+                            dot_product(baseline_case_nd[t][2:n_covariates_nd[t]],
+                                        to_vector(gamma_log_scale[t][1, 1:(n_covariates_nd[t] - 1)])) :
+                            dot_product(baseline_case_d[t][2:n_covariates_d[t]],
+                                        to_vector(gamma_log_scale[t][2, 1:(n_covariates_d[t] - 1)]));
+                       real Xscale_baseline = nico_exp(log_Xscale_baseline);
+                       vector[n_chosen_cutoffs[t, c]] x_chosen =
+                            C_vec_t[chosen_cutoffs[t, c, 1:n_chosen_cutoffs[t, c]]] - Xbeta_baseline;
+                       vector[n_chosen_cutoffs[t, c]] z_chosen = x_chosen / Xscale_baseline;
+                       target += - nico_log_Set0_marginal_at_chosen_cutoffs(
+                                   x_chosen,
+                                   alpha_of_the_segments[t, c][1:(n_chosen_cutoffs[t, c] + 1)],
+                                   v0,
+                                   use_probit_link)
+                                 - n_chosen_cutoffs[t, c] * log_Xscale_baseline
+                                 + nico_Se_Sp_prior_at_chosen_cutoffs_lupdf(
+                                   z_chosen | Se_Sp_prior_type,
+                                   prior_Se_Sp_dirichlet_A[t, c][1:(n_chosen_cutoffs[t, c] + 1)],
+                                   prior_beta_of_this_class,
+                                   prior_link_mean_SD_of_this_class,
+                                   use_probit_link);
                   }
             }
         }
@@ -641,7 +646,7 @@ model {
                int n_thr_t = n_thr[t];
                vector[n_thr_t] C_raw_vec_test_t = get_test_values(C_raw_vec[c], start_index, end_index, t);
                // target += raw_C_to_C_log_det_J_lp(C_raw_vec_test_t, softplus);
-               target += nico_log_det_jacobian_of_cutpoints_from_raw_differences(C_raw_vec_test_t, softplus);
+               target += nico_log_det_jac_of_cuts_from_raw_diffs(C_raw_vec_test_t, softplus);
           }
         }
         ////
@@ -671,7 +676,7 @@ model {
         {
               ////
               //// ---- every term of every test in ONE autodiff node: NicoSIMD's general
-              ////      nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf (the survival
+              ////      nico_binomial_counts_above_cuts_cumul_link_lpmf (the survival
               ////      probability Phi or inv_logit of each term's latent location, its ratio to the previous
               ////      reported cutpoint's, within [1e-10, 1 - 1e-10] as safe_binomial_lpmf, and the binomial log
               ////      probability), the latent location as map_latent_surv_to_fixed_hetero_C: location - C
@@ -690,7 +695,7 @@ model {
                     (locations_of_all_tests[index_of_the_location_of_each_term] -
                      cutpoints_of_both_classes[index_of_the_cutpoint_of_each_term]) ./
                     scales_of_all_tests[index_of_the_location_of_each_term];
-              target += nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lupmf(
+              target += nico_binomial_counts_above_cuts_cumul_link_lupmf(
                               count_above_the_cutpoint_of_each_term |
                               count_above_the_previous_cutpoint_of_each_term, latent_of_each_term,
                               is_the_first_reported_cutpoint_of_each_term, use_probit_link, 1e-10);

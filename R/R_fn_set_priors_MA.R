@@ -95,9 +95,9 @@ R_fn_set_priors_MA <- function(   priors,
                           priors$prior_raw_scale_mu_SD <- if_null_then_set_to(  priors$prior_raw_scale_mu_SD,
                                                                                 matrix(2.5*mult, nrow = 2, ncol = n_covariates_max))
                           ##
-                          ## sp_scaled(0.0 + 2*1.0) ~ 3.07 (-> ~ 3x the mean (if the mean pooled scale is 1)):
+                          ## sp_scaled(0.0 + 2*0.5) ~ 1.89 (-> ~ 2x the mean (if the mean pooled scale is 1)):
                           priors$prior_raw_scale_SD_SD   <- if_null_then_set_to(priors$prior_raw_scale_SD_SD, 
-                                                                                rep(1.0*mult, 2)) 
+                                                                                rep(0.5*mult, 2)) 
                           ## if using log-normal / exp() for scales (priors will need to be of smaller magnitude as exp() amplifies
                           ## much more that softplus(x)):
                   } else { 
@@ -107,7 +107,7 @@ R_fn_set_priors_MA <- function(   priors,
                                                                                 matrix(1.0*mult, nrow = 2, ncol = n_covariates_max))
                           ##
                           ## since: e.g., exp(0.0 + 2*0.50) ~  2.72 (-> ~ 3x the mean (if the mean pooled scale is 1)):
-                          priors$prior_raw_scale_SD_SD   <- if_null_then_set_to(priors$prior_raw_scale_SD_SD, rep(1.0*mult, 2))  
+                          priors$prior_raw_scale_SD_SD   <- if_null_then_set_to(priors$prior_raw_scale_SD_SD, rep(0.5*mult, 2))  
                   }
                   ##
                   ## Set default priors for box-cox ("lamnda"):

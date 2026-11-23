@@ -21,6 +21,18 @@ functions {
                                                  int use_probit_link) {
               int m = num_elements(x_chosen);
               if (m == 0) return 0.0;
+              for (j in 1:m) {
+                    if (is_inf(x_chosen[j]) || is_nan(x_chosen[j])) reject("log_Set0_marginal_at_chosen_cutoffs: x_chosen is not finite");
+                    if (j > 1 && !(x_chosen[j] > x_chosen[j - 1])) reject("log_Set0_marginal_at_chosen_cutoffs: x_chosen is not strictly increasing");
+              }
+              //// (probit with every segment weight 1: the integrand is Gaussian in b, so the marginal is closed-form)
+              if (use_probit_link == 1 && min(alpha_of_the_segments) == 1.0 && max(alpha_of_the_segments) == 1.0) {
+                    real inv_denom = 1.0 / (1.0 + m * v0);
+                    real c_of_the_shift = v0 * inv_denom;
+                    real sum_of_x = sum(x_chosen);
+                    return lgamma(m + 1.0) - m * 0.91893853320467274178 + 0.5 * log(inv_denom)
+                           - 0.5 * (dot_self(x_chosen) - c_of_the_shift * square(sum_of_x));
+              }
               vector[24] gh_t = [
                   -8.50780351919527433e+00, -7.43789066602167104e+00, -6.54167500509862876e+00, -5.73274717525120181e+00,
                   -4.97804137463911367e+00, -4.26038360501990354e+00, -3.56930676407355918e+00, -2.89772864322331181e+00,
@@ -58,7 +70,7 @@ functions {
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
                                 lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lS[j] = std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -117,7 +129,7 @@ functions {
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
                                 lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lS[j] = std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -187,7 +199,7 @@ data {
         //// ---- Priors directly on Sp (c = 1) and Se (c = 2) at chosen cutoffs:
         //// ---- Types 1 and 3 use P = Sp and 1 - Se; types 2 and 4 use Sp and Se:
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior; 2 = prior set 0 through the Se / Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;
@@ -257,7 +269,7 @@ transformed data {
               for (j in 1:n_chosen_cutoffs[c]) {
                    int k = chosen_cutoffs[c, j];
                    if (k <= k_previous) reject("chosen_cutoffs must rise: c = ", c);
-                   if (use_Se_Sp_prior >= 1 && Se_Sp_prior_type == 4 &&
+                   if (use_Se_Sp_prior == 1 && Se_Sp_prior_type == 4 &&
                        prior_Se_Sp_link_mean_SD[c][j, 2] <= 0.0) {
                         reject("The link-scale prior SD must be positive: c = ", c, ", j = ", j);
                    }
@@ -463,6 +475,16 @@ transformed data {
                     }
               }
         }
+        ////
+        //// ---- Every observed cutpoint of a study in the likelihood must be a reported one:
+        ////
+        for (s in 1:n_studies) {
+              if (K_fold_CV_indicator[s] == 1) {
+                    for (cut_i in 1:n_obs_cutpoints[s]) {
+                          if (position_of_each_C[s, cut_i] == 0) reject("invalid position_of_each_C");
+                    }
+              }
+        }
 
 }
   
@@ -562,8 +584,15 @@ transformed parameters {
                           ////  free value that spans the whole width instead of an overflow. Any centre and any spread give
                           ////  the same model, so neither changes the target; both depend on kappa and dirichlet_phi only.)
                           real place_as_it_is = (centre - lower_bound_of_this_C_raw) / width;
-                          real place_of_the_centre = 0.001 + (log1p_exp(500.0 * (place_as_it_is - 0.001)) -
-                                                              log1p_exp(500.0 * (place_as_it_is - 0.999))) / 500.0;
+                          real place_of_the_centre;
+                          if (500.0 * (place_as_it_is - 0.999) > 40.0) {
+                                place_of_the_centre = 0.999;
+                          } else if (500.0 * (place_as_it_is - 0.001) < -40.0) {
+                                place_of_the_centre = 0.001;
+                          } else {
+                                place_of_the_centre = 0.001 + (log1p_exp(500.0 * (place_as_it_is - 0.001)) -
+                                                               log1p_exp(500.0 * (place_as_it_is - 0.999))) * 0.002;
+                          }
                           //// (the spread of the free-value form on the logit scale, never above 1, the scale of C_raw itself)
                           real spread_of_the_free_value_form = spread / sqrt(square(width * place_of_the_centre * (1.0 - place_of_the_centre)) +
                                                                              square(spread));
@@ -655,7 +684,7 @@ model {
            log_kappa[c] ~ student_t(prior_kappa_dof[c], prior_kappa_mean[c], prior_kappa_SD[c]); // kappa[c] ~ normal(0, 100);
            target += -log_kappa[c];
            ////
-           if (use_Se_Sp_prior >= 1 && n_chosen_cutoffs[c] > 0) {
+           if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[c] > 0) {
 
                     matrix[n_chosen_cutoffs[c], 2] prior_beta_of_this_class = prior_Se_Sp_beta[c][1:n_chosen_cutoffs[c], ];
                     matrix[n_chosen_cutoffs[c], 2] prior_link_mean_SD_of_this_class = prior_Se_Sp_link_mean_SD[c][1:n_chosen_cutoffs[c], ];
@@ -674,68 +703,92 @@ model {
                     real alpha_0 = sum(alpha[c]);
                     vector[n_thr] P_of_alpha = cumulative_sum(alpha[c][1:n_thr]) / alpha_0;
                     vector[n_thr] P_upper_of_alpha = reverse(cumulative_sum(reverse(alpha[c][2:n_cat]))) / alpha_0;
-                    //// ---- C_mu - Xbeta_baseline of class c at EVERY threshold: the quantity that Se and Sp are made of
-                    ////      (generated quantities: Phi(-(C_mu - Xbeta_baseline))). C_mu is baseline_location_prior plus the
-                    ////      population median of the cutpoint, as in generated quantities.
-                    ////      Its prior is the fixed-cutpoint model's own prior of C - Xbeta_baseline (the Se / Sp prior at
-                    ////      the chosen cutoffs, the Dirichlet of each segment between them), with the Jacobian of every median:
-                    if (use_Se_Sp_prior == 2) {
-                         vector[n_thr] C_mu_minus_baseline_location_prior;
-                         real log_J_of_every_median = 0.0;
-                         for (k in 1:n_thr) {
-                              vector[2] median_and_log_J = dirichlet_cutpoint_median_and_log_J( P_of_alpha[k],
-                                                                                                P_upper_of_alpha[k],
-                                                                                                alpha_0,
-                                                                                                use_probit_link);
-                              C_mu_minus_baseline_location_prior[k] = median_and_log_J[1];
-                              log_J_of_every_median += median_and_log_J[2] + log(kappa[c] / alpha_0);
+                    int m_c = n_chosen_cutoffs[c];
+                    array[m_c] int cuts_c = chosen_cutoffs[c, 1:m_c];
+                    vector[m_c + 1] alpha_seg_c = alpha_of_the_segments[c][1:(m_c + 1)];
+                    vector[m_c] popmed_chosen;
+                    vector[m_c] log_J_chosen;
+                    real log_kappa_over_alpha0 = log(kappa[c] / alpha_0);
+                    for (j in 1:m_c) {
+                         int k = cuts_c[j];
+                         vector[2] median_and_log_J = dirichlet_cutpoint_median_and_log_J( P_of_alpha[k],
+                                                                                           P_upper_of_alpha[k],
+                                                                                           alpha_0,
+                                                                                           use_probit_link);
+                         popmed_chosen[j] = median_and_log_J[1];
+                         log_J_chosen[j]  = median_and_log_J[2] + log_kappa_over_alpha0;
+                    }
+                    vector[m_c] x_chosen = popmed_chosen + (baseline_location_prior[c] - Xbeta_baseline);
+                    real v0 = (c == 1) ?
+                              dot_self(baseline_case_nd .* to_vector(prior_beta_mu_SD[1, 1:n_covariates_nd])) :
+                              dot_self(baseline_case_d  .* to_vector(prior_beta_mu_SD[2, 1:n_covariates_d]));
+                    ////
+                    //// ---- Dirichlet of dirichlet_phi (each weight of 1 left out, as 0 x log(phi)):
+                    ////
+                    for (k in 1:n_cat) {
+                         if (prior_dirichlet_alpha[c][k] != 1.0) {
+                              target += (prior_dirichlet_alpha[c][k] - 1.0) * log(dirichlet_phi[c][k]);
                          }
-                         target += log_J_of_every_median;
-                         target += induced_dirichlet_with_Se_Sp_prior_lupdf(
-                                   C_mu_minus_baseline_location_prior | prior_dirichlet_alpha[c],
-                                   alpha_of_the_segments[c][1:(n_chosen_cutoffs[c] + 1)],
-                                   chosen_cutoffs[c, 1:n_chosen_cutoffs[c]], Se_Sp_prior_type,
-                                   prior_Se_Sp_dirichlet_A[c][1:(n_chosen_cutoffs[c] + 1)],
-                                   prior_beta_of_this_class,
-                                   prior_link_mean_SD_of_this_class,
-                                   use_probit_link);
+                    }
+                    ////
+                    //// ---- Minus the Dirichlet of the segment sums of dirichlet_phi between the chosen cutoffs (each sum
+                    ////      taken over its own categories):
+                    ////
+                    {
+                         int k_previous = 0;
+                         for (j in 1:(m_c + 1)) {
+                              int k = (j <= m_c) ? cuts_c[j] : n_cat;
+                              if (alpha_seg_c[j] != 1.0) {
+                                   target += - (alpha_seg_c[j] - 1.0) * log(sum(dirichlet_phi[c][(k_previous + 1):k]));
+                              }
+                              k_previous = k;
+                         }
+                    }
+                    ////
+                    //// ---- Jacobian of each population-median cutpoint at the chosen cutoffs, and the induced Dirichlet
+                    ////      (weights alpha_seg_c) of those medians, every category probability on the log scale:
+                    ////
+                    target += sum(log_J_chosen);
+                    target += induced_dirichlet_given_C_on_the_log_scale_lupdf(popmed_chosen | alpha_seg_c, use_probit_link);
+                    ////
+                    //// ---- Minus the Set-0 marginal of x_chosen = C_mu - Xbeta_baseline at the chosen cutoffs:
+                    ////
+                    target += - log_Set0_marginal_at_chosen_cutoffs(x_chosen, alpha_seg_c, v0, use_probit_link);
+                    ////
+                    //// ---- Se / Sp prior of x_chosen, on the log scale (types 3 and 4: Normal on the link scale):
+                    ////
+                    if (Se_Sp_prior_type == 1) {
+                         target += induced_dirichlet_given_C_on_the_log_scale_lupdf(x_chosen | prior_Se_Sp_dirichlet_A[c][1:(m_c + 1)],
+                                                                                    use_probit_link);
+                    } else if (Se_Sp_prior_type == 2) {
+                         vector[m_c] log_F_of_x_chosen;
+                         vector[m_c] log_S_of_x_chosen;
+                         if (use_probit_link == 1) {
+                              for (j in 1:m_c) {
+                                   log_F_of_x_chosen[j] = std_normal_lcdf(x_chosen[j] |);
+                                   log_S_of_x_chosen[j] = std_normal_lcdf(-x_chosen[j] |);
+                              }
+                              target += -0.5 * dot_self(x_chosen);
+                         } else {
+                              log_F_of_x_chosen = log_inv_logit(x_chosen);
+                              log_S_of_x_chosen = log_inv_logit(-x_chosen);
+                              target += sum(log_F_of_x_chosen + log_S_of_x_chosen);
+                         }
+                         target += dot_product(prior_beta_of_this_class[, 1] - 1.0, log_F_of_x_chosen) +
+                                   dot_product(prior_beta_of_this_class[, 2] - 1.0, log_S_of_x_chosen);
                     } else {
-                         int m_c = n_chosen_cutoffs[c];
-                         array[m_c] int cuts_c = chosen_cutoffs[c, 1:m_c];
-                         vector[m_c + 1] alpha_seg_c = alpha_of_the_segments[c][1:(m_c + 1)];
-                         vector[m_c] popmed_chosen;
-                         vector[m_c] log_J_chosen;
-                         real log_kappa_over_alpha0 = log(kappa[c] / alpha_0);
-                         for (j in 1:m_c) {
-                              int k = cuts_c[j];
-                              vector[2] median_and_log_J = dirichlet_cutpoint_median_and_log_J( P_of_alpha[k],
-                                                                                                P_upper_of_alpha[k],
-                                                                                                alpha_0,
-                                                                                                use_probit_link);
-                              popmed_chosen[j] = median_and_log_J[1];
-                              log_J_chosen[j]  = median_and_log_J[2] + log_kappa_over_alpha0;
-                         }
-                         vector[m_c] x_chosen = (baseline_location_prior[c] + popmed_chosen) - Xbeta_baseline;
-                         real v0 = (c == 1) ?
-                                   dot_self(baseline_case_nd .* to_vector(prior_beta_mu_SD[1, 1:n_covariates_nd])) :
-                                   dot_self(baseline_case_d  .* to_vector(prior_beta_mu_SD[2, 1:n_covariates_d]));
-                         real norm_const_dir = (lgamma(sum(prior_dirichlet_alpha[c])) - sum(lgamma(prior_dirichlet_alpha[c])))
-                                               - ((use_probit_link == 1) ? (0.91893853320467274178 * m_c) : 0.0);
-                         target += dirichlet_with_Se_Sp_prior_lupdf(
-                                   dirichlet_phi[c] | log_J_chosen, popmed_chosen,
-                                   prior_dirichlet_alpha[c], alpha_seg_c, cuts_c, 1,
-                                   alpha_seg_c, prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link)
-                                   - norm_const_dir;
-                         target += - log_Set0_marginal_at_chosen_cutoffs(x_chosen, alpha_seg_c, v0, use_probit_link);
-                         target += Se_Sp_prior_at_chosen_cutoffs_lupdf(
-                                   x_chosen | Se_Sp_prior_type,
-                                   prior_Se_Sp_dirichlet_A[c][1:(m_c + 1)],
-                                   prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
+                         target += -0.5 * dot_self((x_chosen - prior_link_mean_SD_of_this_class[, 1]) ./
+                                                   prior_link_mean_SD_of_this_class[, 2]);
                     }
 
            } else {
 
-                     dirichlet_phi[c] ~ dirichlet(prior_dirichlet_alpha[c]);
+                    //// (Dirichlet of dirichlet_phi, each weight of 1 left out, as 0 x log(phi))
+                    for (k in 1:n_cat) {
+                         if (prior_dirichlet_alpha[c][k] != 1.0) {
+                              target += (prior_dirichlet_alpha[c][k] - 1.0) * log(dirichlet_phi[c][k]);
+                         }
+                    }
 
            }
         }

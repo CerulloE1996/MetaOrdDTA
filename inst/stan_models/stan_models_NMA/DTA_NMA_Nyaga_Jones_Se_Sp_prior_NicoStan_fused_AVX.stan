@@ -3,7 +3,7 @@
 //// out), for NicoStan with NicoSIMD's AVX functions (MetaOrdDTA's NicoStan option; one file for AVX2 and
 //// AVX-512):
 //// the likelihood of every reported cutpoint of every test, study and class in ONE autodiff node (NicoSIMD's
-//// general nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf, the same node as the
+//// general nico_binomial_counts_above_cuts_cumul_link_lpmf, the same node as the
 //// fixed-cutpoint network meta-analysis's), the Box-Cox cutpoints of each class with x^lambda as nico_exp of
 //// lambda * log(x), the scales as nico_exp (or nico_log1p_exp), the normal priors and the standard normal random
 //// effects as nico_normal, and the LKJ priors as nico_lkj_corr_cholesky. Not chunked and without nuisance blocks
@@ -30,7 +30,7 @@ functions {
         //// ---- NicoSIMD's AVX functions (declared without a body; stanc --allow-undefined, with NicoSIMD's
         ////      stan_external_functions_of_NicoSIMD.hpp as the user header):
         ////
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
               array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
               data real bound);
         real nico_Se_Sp_prior_at_chosen_cutoffs_lpdf(vector x, data int Se_Sp_prior_type,
@@ -110,8 +110,15 @@ functions {
         real nico_normal_lpdf(array[] real y, vector mu, real sigma);
         real nico_normal_lpdf(array[] real y, real mu, vector sigma);
         real nico_normal_lpdf(array[] real y, real mu, real sigma);
-        real nico_lgamma(data real x);
+        real nico_lgamma(real x);
         vector nico_lgamma(vector x);
+        real nico_std_normal_lcdf(real x);
+        real nico_sinh(real x);
+        vector nico_sinh(vector x);
+        real nico_asinh(real x);
+        vector nico_asinh(vector x);
+        real nico_atanh(real x);
+        real nico_expm1(real x);
         real nico_beta_lpdf(real y, data real alpha, data real beta);
         real nico_dirichlet_lpdf(vector theta, vector alpha);
         real nico_log_diff_exp(real x, real y);
@@ -203,6 +210,19 @@ data {
           array[n_index_tests, 2] matrix<lower=0.0>[n_chosen_cutoffs_max, 2] prior_Se_Sp_beta;
           array[n_index_tests, 2] matrix[n_chosen_cutoffs_max, 2] prior_Se_Sp_link_mean_SD;
           ////
+          int<lower=0, upper=1> use_converted_Se_Sp_prior;
+          array[n_index_tests, 2] vector[3] prior_converted_mean;
+          array[n_index_tests, 2] vector<lower=0.0>[3] prior_converted_SD;
+          array[n_index_tests, 2] matrix[3, 3] prior_converted_L_Omega;
+          ////
+          int<lower=0, upper=1> use_one_hill_Se_Sp_prior;
+          array[n_index_tests, 2] vector[3] prior_one_hill_mean;
+          array[n_index_tests, 2] vector<lower=0.0>[3] prior_one_hill_SD;
+          array[n_index_tests, 2] matrix[3, 3] prior_one_hill_L_Omega;
+          array[n_index_tests, 2] vector[3] prior_one_hill_skew;
+          array[n_index_tests, 2] vector[3] prior_one_hill_log_tail;
+          array[n_index_tests, 2] vector[2] prior_one_hill_bend;
+          ////
           int hetero_sigma;
           int compound_symmetry;
           ////
@@ -212,6 +232,10 @@ data {
 transformed data {
           ////
           int n_covariates_max = max(max(n_covariates_nd), max(n_covariates_d));
+          ////
+          if (use_one_hill_Se_Sp_prior == 1 && (use_Se_Sp_prior == 0 || use_converted_Se_Sp_prior == 1 || softplus == 1)) {
+               reject("The one-hill Se / Sp prior needs use_Se_Sp_prior = 1, use_converted_Se_Sp_prior = 0 and softplus = 0");
+          }
           ////
           //// ---- One cutoff replaces location; multiple cutoffs also replace scale:
           ////
@@ -318,14 +342,13 @@ transformed data {
           //// ---- log() of the continuous thresholds, made once here (the x^lambda of the Box-Cox cutpoints is
           ////      exp(lambda * log(x))), and their Box-Cox transform at lambda = 0 (as fn_Stan_box_cox):
           ////
-          array[n_index_tests] vector[n_thr_max] log_cts_thr_values;
-          array[n_index_tests] vector[n_thr_max] box_cox_of_cts_thr_values_at_lambda_0;
+          array[n_index_tests] vector[n_thr_max] cts_thr_shifted_data = cts_thr_values;
+          array[n_index_tests] vector[n_thr_max] log_of_cts_thr_shifted_data = rep_array(rep_vector(0.0, n_thr_max), n_index_tests);
           for (t in 1:n_index_tests) {
-                log_cts_thr_values[t] = nico_log(cts_thr_values[t]);
-                for (k in 1:n_thr_max) {
-                      box_cox_of_cts_thr_values_at_lambda_0[t][k] = (cts_thr_values[t][k] != 0.0) ?
-                                                                    log_cts_thr_values[t][k] : -700.0;
-                }
+                real min_of_cts_thr_values_t = min(cts_thr_values[t][1:n_thr[t]]);
+                cts_thr_shifted_data[t][1:n_thr[t]] = cts_thr_values[t][1:n_thr[t]] +
+                                                      ((min_of_cts_thr_values_t <= 0) ? abs(min_of_cts_thr_values_t) + 1.0 : 0.0);
+                log_of_cts_thr_shifted_data[t][1:n_thr[t]] = nico_log(cts_thr_shifted_data[t][1:n_thr[t]]);
           }
           ////
           //// ---- The terms of the likelihood, one per reported cutpoint of each study (with the test, and
@@ -418,6 +441,48 @@ parameters {
 
 
 transformed parameters {
+          array[n_index_tests] matrix[2, n_covariates_max] beta_mu_transformed = beta_mu;
+          array[n_index_tests] matrix[2, n_covariates_max] raw_scale_mu_transformed = raw_scale_mu;
+          array[2] vector[n_index_tests] lambda_transformed = lambda;
+          if (use_one_hill_Se_Sp_prior == 1) {
+               for (t in 1:n_index_tests) {
+                    for (c in 1:2) {
+                         int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                         vector[n_covariates_c] baseline = (c == 1) ? baseline_case_nd[t][1:n_covariates_c] :
+                                                                      baseline_case_d[t][1:n_covariates_c];
+                         real location_of_the_other_covariates = 0.0;
+                         real raw_scale_of_the_other_covariates = 0.0;
+                         if (n_covariates_c > 1) {
+                              location_of_the_other_covariates = dot_product(baseline[2:n_covariates_c],
+                                                                             to_vector(beta_mu[t][c, 2:n_covariates_c]));
+                              raw_scale_of_the_other_covariates = dot_product(baseline[2:n_covariates_c],
+                                                                              to_vector(raw_scale_mu[t][c, 2:n_covariates_c]));
+                         }
+                         if (Se_Sp_prior_type == 4 && n_chosen_cutoffs[t, c] > 0) {
+                              real rho_23 = dot_product(to_vector(prior_one_hill_L_Omega[t, c][2, 1:3]),
+                                                        to_vector(prior_one_hill_L_Omega[t, c][3, 1:3]));
+                              real s_23 = sqrt(fmax(1e-12, 1.0 - square(rho_23)));
+                              real x2_corr = raw_scale_mu[t][c, 1];
+                              real x3_raw  = 5.0 * nico_atanh(lambda[c][t] / 5.0);
+                              real x3_corr = rho_23 * x2_corr + s_23 * x3_raw;
+                              real v_2 = prior_one_hill_mean[t, c][2] + prior_one_hill_SD[t, c][2] * nico_sinh(nico_exp(prior_one_hill_log_tail[t, c][2]) * nico_asinh(x2_corr) + prior_one_hill_skew[t, c][2]);
+                              real v_3 = prior_one_hill_mean[t, c][3] + prior_one_hill_SD[t, c][3] * nico_sinh(nico_exp(prior_one_hill_log_tail[t, c][3]) * nico_asinh(x3_corr) + prior_one_hill_skew[t, c][3]);
+                              raw_scale_mu_transformed[t][c, 1] = (v_2 - raw_scale_of_the_other_covariates) / baseline[1];
+                              lambda_transformed[c][t] = 5.0 * nico_tanh(v_3 / 5.0);
+                         } else {
+                              vector[3] x_raw = [beta_mu[t][c, 1], raw_scale_mu[t][c, 1], 5.0 * nico_atanh(lambda[c][t] / 5.0)]';
+                              vector[3] x_correlated = prior_one_hill_L_Omega[t, c] * x_raw;
+                              vector[3] v = prior_one_hill_mean[t, c] + prior_one_hill_SD[t, c] .* nico_sinh(nico_exp(prior_one_hill_log_tail[t, c]) .* nico_asinh(x_correlated) + prior_one_hill_skew[t, c]);
+                              v[2] += prior_one_hill_bend[t, c][1] * (square(x_correlated[1]) - 1.0);
+                              v[3] += prior_one_hill_bend[t, c][2] * (square(x_correlated[1]) - 1.0);
+                              beta_mu_transformed[t][c, 1] = (v[1] - location_of_the_other_covariates) / baseline[1];
+                              raw_scale_mu_transformed[t][c, 1] = (v[2] - raw_scale_of_the_other_covariates) / baseline[1];
+                              lambda_transformed[c][t] = 5.0 * nico_tanh(v[3] / 5.0);
+                         }
+                    }
+               }
+          }
+          ////
           matrix<lower=0.0>[n_index_tests, 2] beta_tau;
           matrix<lower=0.0>[n_index_tests, 2] raw_scale_tau;
           if (compound_symmetry) {
@@ -472,23 +537,52 @@ transformed parameters {
           for (t in 1:n_index_tests) {
             for (c in 1:2) {
                   int n_thr_t = n_thr[t];
-                  // vector[n_thr_t] C_vec_test_t = ((box_cox == 0) ?
-                  //                                log(cts_thr_values[t][1:n_thr[t]]) :
-                  //                                fn_Stan_box_cox(cts_thr_values[t][1:n_thr[t]], lambda[c][t]));
-                  //// (as fn_Stan_box_cox: (x^lambda - 1) / lambda, with x^lambda = exp(lambda * log(x)) on
-                  ////  NicoSIMD's nico_exp, and log(x) at lambda = 0; log(x) of the data made in transformed
-                  ////  data)
                   vector[n_thr_t] C_vec_test_t;
-                  if (box_cox == 0) {
-                        C_vec_test_t = log_cts_thr_values[t][1:n_thr_t];
-                  } else if (lambda[c][t] == 0.0) {
-                        C_vec_test_t = box_cox_of_cts_thr_values_at_lambda_0[t][1:n_thr_t];
-                  } else {
-                        C_vec_test_t = (nico_exp(lambda[c][t] * log_cts_thr_values[t][1:n_thr_t]) - 1.0) /
-                                       lambda[c][t];
+                  for (k in 1:n_thr_t) {
+                       real lambda_log_x = lambda_transformed[c][t] * log_of_cts_thr_shifted_data[t][k];
+                       if (box_cox == 0 || lambda_transformed[c][t] == 0.0) {
+                            C_vec_test_t[k] = log_of_cts_thr_shifted_data[t][k];
+                       } else if (abs(lambda_transformed[c][t]) < 1e-5 || abs(lambda_log_x) < 1e-4) {
+                            C_vec_test_t[k] = log_of_cts_thr_shifted_data[t][k] *
+                                              (1.0 + lambda_log_x * (0.5 + lambda_log_x * (1.0 / 6.0 +
+                                               lambda_log_x * (1.0 / 24.0 + lambda_log_x / 120.0))));
+                       } else {
+                            C_vec_test_t[k] = nico_expm1(lambda_log_x) / lambda_transformed[c][t];
+                       }
                   }
                   C_vec[c] = update_test_values(C_vec[c], C_vec_test_t, start_index, end_index, t);
             }
+          }
+          ////
+          if (use_one_hill_Se_Sp_prior == 1 && Se_Sp_prior_type == 4) {
+               for (t in 1:n_index_tests) {
+                    for (c in 1:2) {
+                         if (n_chosen_cutoffs[t, c] > 0) {
+                              int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                              vector[n_covariates_c] baseline = (c == 1) ? baseline_case_nd[t][1:n_covariates_c] :
+                                                                           baseline_case_d[t][1:n_covariates_c];
+                              vector[n_thr[t]] C_vec_t = get_test_values(C_vec[c], start_index, end_index, t);
+                              real v_2 = dot_product(baseline, to_vector(raw_scale_mu_transformed[t][c, 1:n_covariates_c]));
+                              real scale = nico_exp(v_2);
+                              real W = 0.0;
+                              real num = 0.0;
+                              for (j in 1:n_chosen_cutoffs[t, c]) {
+                                   real m_j = (c == 1) ? prior_Se_Sp_link_mean_SD[t, c][j, 1] : -prior_Se_Sp_link_mean_SD[t, c][j, 1];
+                                   real s_j = prior_Se_Sp_link_mean_SD[t, c][j, 2];
+                                   real w_j = 1.0 / square(s_j);
+                                   real loc_j = C_vec_t[chosen_cutoffs[t, c, j]] - scale * m_j;
+                                   W += w_j;
+                                   num += w_j * loc_j;
+                              }
+                              real loc_mean = num / W;
+                              real loc_SD = scale / sqrt(W);
+                              real baseline_location = loc_mean + loc_SD * beta_mu[t][c, 1];
+                              real location_of_the_other_covariates = (n_covariates_c > 1) ?
+                                   dot_product(baseline[2:n_covariates_c], to_vector(beta_mu[t][c, 2:n_covariates_c])) : 0.0;
+                              beta_mu_transformed[t][c, 1] = (baseline_location - location_of_the_other_covariates) / baseline[1];
+                         }
+                    }
+               }
           }
           ////
           //// ---- "NMA" params:
@@ -542,14 +636,14 @@ transformed parameters {
           for (t in 1:n_index_tests) {
                 for (s in 1:n_studies) {
                     if (indicator_index_test_in_study[s, t] == 1) {
-                        Xbeta[t][s, 1] = X_nd[t][s, 1:n_covariates_nd[t]] * to_vector(beta_mu[t][1, 1:n_covariates_nd[t]]) + 
+                        Xbeta[t][s, 1] = X_nd[t][s, 1:n_covariates_nd[t]] * to_vector(beta_mu_transformed[t][1, 1:n_covariates_nd[t]]) +
                                          beta_random[t][s, 1];
-                        Xbeta[t][s, 2] = X_d[t][s, 1:n_covariates_d[t]]   * to_vector(beta_mu[t][2, 1:n_covariates_d[t]])  + 
+                        Xbeta[t][s, 2] = X_d[t][s, 1:n_covariates_d[t]]   * to_vector(beta_mu_transformed[t][2, 1:n_covariates_d[t]])  +
                                          beta_random[t][s, 2];
                         ////
-                        Xraw_scale[t][s, 1] = X_nd[t][s, 1:n_covariates_nd[t]] * to_vector(raw_scale_mu[t][1, 1:n_covariates_nd[t]]) + 
+                        Xraw_scale[t][s, 1] = X_nd[t][s, 1:n_covariates_nd[t]] * to_vector(raw_scale_mu_transformed[t][1, 1:n_covariates_nd[t]]) +
                                               raw_scale_random[t][s, 1];
-                        Xraw_scale[t][s, 2] = X_d[t][s, 1:n_covariates_d[t]]   * to_vector(raw_scale_mu[t][2, 1:n_covariates_d[t]])  + 
+                        Xraw_scale[t][s, 2] = X_d[t][s, 1:n_covariates_d[t]]   * to_vector(raw_scale_mu_transformed[t][2, 1:n_covariates_d[t]])  +
                                               raw_scale_random[t][s, 2];
                         ////
                         // Xscale[t][s, ] = ((softplus == 1) ? softplus_scaled(Xraw_scale[t][s, ]) : exp(Xraw_scale[t][s, ]));  // local
@@ -565,73 +659,100 @@ transformed parameters {
 
 model {
         ////
-        //// ---- Priors:
+        //// ---- Priors for between-study SDs and correlations:
         ////
-        //// (lambda of a test and class gets its own prior only where the Se / Sp prior cannot set it:
-        ////  no Box-Cox, no Se / Sp prior, or fewer than 2 chosen cutoffs)
-        for (c in 1:2) {
-           for (t in 1:n_index_tests) {
-                if (box_cox == 0 || use_Se_Sp_prior == 0 || n_chosen_cutoffs[t, c] < 2) {
-                     lambda[c][t] ~ nico_normal(prior_boxcox_lambda_mean[c][t], prior_boxcox_lambda_SD[c][t]);
-                }
-           }
-        }
-        ////
-        for (t in 1:n_index_tests) {
-            // beta_mu[t][1, 1:n_covariates_nd[t]] ~ normal(
-            //                                       prior_beta_mu_mean[t][1, 1:n_covariates_nd[t]],
-            //                                       prior_beta_mu_SD[t][1, 1:n_covariates_nd[t]]);
-            // beta_mu[t][2, 1:n_covariates_d[t]]  ~ normal(
-            //                                       prior_beta_mu_mean[t][2, 1:n_covariates_d[t]],
-            //                                       prior_beta_mu_SD[t][2, 1:n_covariates_d[t]]);
-            to_vector(beta_mu[t][1, 1:n_covariates_nd[t]]) ~ nico_normal(
-                                                  to_vector(prior_beta_mu_mean[t][1, 1:n_covariates_nd[t]]),
-                                                  to_vector(prior_beta_mu_SD[t][1, 1:n_covariates_nd[t]]));
-            to_vector(beta_mu[t][2, 1:n_covariates_d[t]])  ~ nico_normal(
-                                                  to_vector(prior_beta_mu_mean[t][2, 1:n_covariates_d[t]]),
-                                                  to_vector(prior_beta_mu_SD[t][2, 1:n_covariates_d[t]]));
-        }
-        // to_vector(beta_mu)  ~ normal(to_vector(prior_beta_mu_mean), to_vector(prior_beta_mu_SD));
-        ////
-        to_vector(beta_tau) ~ nico_normal(0.0, to_vector(prior_beta_tau_SD));  //// delta_{s, i, t} ~ normal(0, tau_{i, t}):
+        to_vector(beta_tau) ~ nico_normal(0.0, to_vector(prior_beta_tau_SD));
         beta_L_Omega ~ nico_lkj_corr_cholesky(prior_beta_corr_LKJ);
         ////
         for (c in 1:2) {
             log_beta_sigma_MU[c] ~ nico_normal(-1, 0.50);
             log_beta_sigma_SD[c] ~ nico_normal(0, 0.25);
-            // for (t in 1:n_index_tests) {
-            //     target += log_beta_sigma[t][c]; //// ??? - J not needed as putting prior on heirarchical components.
-            // }
-            // beta_sigma_raw[c] ~ normal(0.0, prior_beta_sigma_SD[c]);
         }
         ////
-        // to_vector(raw_scale_mu)  ~ normal(to_vector(prior_raw_scale_mu_mean), to_vector(prior_raw_scale_mu_SD));
-        for (t in 1:n_index_tests) {
-            // raw_scale_mu[t][1, 1:n_covariates_nd[t]] ~ normal(
-            //                                            prior_raw_scale_mu_mean[t][1, 1:n_covariates_nd[t]],
-            //                                            prior_raw_scale_mu_SD[t][1, 1:n_covariates_nd[t]]);
-            // raw_scale_mu[t][2, 1:n_covariates_d[t]]  ~ normal(
-            //                                            prior_raw_scale_mu_mean[t][2, 1:n_covariates_d[t]],
-            //                                            prior_raw_scale_mu_SD[t][2, 1:n_covariates_d[t]]);
-            to_vector(raw_scale_mu[t][1, 1:n_covariates_nd[t]]) ~ nico_normal(
-                                                  to_vector(prior_raw_scale_mu_mean[t][1, 1:n_covariates_nd[t]]),
-                                                  to_vector(prior_raw_scale_mu_SD[t][1, 1:n_covariates_nd[t]]));
-            to_vector(raw_scale_mu[t][2, 1:n_covariates_d[t]])  ~ nico_normal(
-                                                  to_vector(prior_raw_scale_mu_mean[t][2, 1:n_covariates_d[t]]),
-                                                  to_vector(prior_raw_scale_mu_SD[t][2, 1:n_covariates_d[t]]));
+        to_vector(raw_scale_tau) ~ nico_normal(0.0, to_vector(prior_beta_tau_SD));
+        raw_scale_L_Omega ~ nico_lkj_corr_cholesky(prior_raw_scale_corr_LKJ);
+        ////
+        for (c in 1:2) {
+            log_raw_scale_sigma_MU[c] ~ nico_normal(-1, 0.50);
+            log_raw_scale_sigma_SD[c] ~ nico_normal(0, 0.25);
         }
         ////
-        //// ---- Replace selected baseline location and scale priors of each test:
+        //// ---- Priors for locations, scales and box-cox parameters of each test, one regime at a time:
         ////
-        if (use_Se_Sp_prior == 1) {
+        if (use_Se_Sp_prior == 1 && use_one_hill_Se_Sp_prior == 1) {
              for (t in 1:n_index_tests) {
                   for (c in 1:2) {
-                       if (n_chosen_cutoffs[t, c] > 0) {
-                            int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                       int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                       if (n_covariates_c > 1) {
+                            to_vector(beta_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_beta_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_beta_mu_SD[t][c, 2:n_covariates_c]));
+                            to_vector(raw_scale_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_raw_scale_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_raw_scale_mu_SD[t][c, 2:n_covariates_c]));
+                       }
+                       target += nico_normal_lupdf(beta_mu[t][c, 1] | 0.0, 1.0) +
+                                 nico_normal_lupdf(raw_scale_mu[t][c, 1] | 0.0, 1.0) +
+                                 nico_normal_lupdf(5.0 * nico_atanh(lambda[c][t] / 5.0) | 0.0, 1.0);
+                       target += -nico_log1m(square(lambda[c][t] / 5.0));
+                  }
+             }
+        } else if (use_Se_Sp_prior == 1 && use_converted_Se_Sp_prior == 1) {
+             for (t in 1:n_index_tests) {
+                  for (c in 1:2) {
+                       int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                       if (n_covariates_c > 1) {
+                            to_vector(beta_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_beta_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_beta_mu_SD[t][c, 2:n_covariates_c]));
+                            to_vector(raw_scale_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_raw_scale_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_raw_scale_mu_SD[t][c, 2:n_covariates_c]));
+                       }
+                       vector[n_covariates_c] baseline = (c == 1) ? baseline_case_nd[t][1:n_covariates_c] :
+                                                                    baseline_case_d[t][1:n_covariates_c];
+                       real location  = dot_product(baseline, to_vector(beta_mu_transformed[t][c, 1:n_covariates_c]));
+                       real raw_scale = dot_product(baseline, to_vector(raw_scale_mu_transformed[t][c, 1:n_covariates_c]));
+                       real scale = (softplus == 1) ? 1.4426950408889634 * nico_log1p_exp(raw_scale) : nico_exp(raw_scale);
+                       real log_scale_derivative = (softplus == 1) ?
+                                                   nico_log_inv_logit(raw_scale) - nico_log(nico_log(2.0)) : raw_scale;
+                       vector[3] converted = [location, nico_log(scale), 5.0 * nico_atanh(lambda_transformed[c][t] / 5.0)]';
+                       target += multi_normal_cholesky_lupdf(converted | prior_converted_mean[t, c],
+                                                             diag_pre_multiply(prior_converted_SD[t, c],
+                                                                               prior_converted_L_Omega[t, c]));
+                       target += 2.0 * nico_log(abs(baseline[1])) + log_scale_derivative - nico_log(scale) -
+                                 nico_log1m(square(lambda_transformed[c][t] / 5.0));
+                  }
+             }
+        } else {
+             for (t in 1:n_index_tests) {
+                  for (c in 1:2) {
+                       int n_covariates_c = (c == 1) ? n_covariates_nd[t] : n_covariates_d[t];
+                       int location_replaced = (use_Se_Sp_prior == 1 && n_chosen_cutoffs[t, c] > 0) ? 1 : 0;
+                       int scale_replaced = (use_Se_Sp_prior == 1 && n_chosen_cutoffs[t, c] >= 2) ? 1 : 0;
+                       if (location_replaced == 0) {
+                            to_vector(beta_mu_transformed[t][c, 1:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_beta_mu_mean[t][c, 1:n_covariates_c]),
+                                  to_vector(prior_beta_mu_SD[t][c, 1:n_covariates_c]));
+                       } else if (n_covariates_c > 1) {
+                            to_vector(beta_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_beta_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_beta_mu_SD[t][c, 2:n_covariates_c]));
+                       }
+                       if (scale_replaced == 0) {
+                            to_vector(raw_scale_mu_transformed[t][c, 1:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_raw_scale_mu_mean[t][c, 1:n_covariates_c]),
+                                  to_vector(prior_raw_scale_mu_SD[t][c, 1:n_covariates_c]));
+                       } else if (n_covariates_c > 1) {
+                            to_vector(raw_scale_mu_transformed[t][c, 2:n_covariates_c]) ~ nico_normal(
+                                  to_vector(prior_raw_scale_mu_mean[t][c, 2:n_covariates_c]),
+                                  to_vector(prior_raw_scale_mu_SD[t][c, 2:n_covariates_c]));
+                       }
+                       if (location_replaced == 1) {
                             vector[n_covariates_c] baseline = (c == 1) ? baseline_case_nd[t][1:n_covariates_c] :
                                                                          baseline_case_d[t][1:n_covariates_c];
-                            real location = dot_product(baseline, to_vector(beta_mu[t][c, 1:n_covariates_c]));
-                            real raw_scale = dot_product(baseline, to_vector(raw_scale_mu[t][c, 1:n_covariates_c]));
+                            real location = dot_product(baseline, to_vector(beta_mu_transformed[t][c, 1:n_covariates_c]));
+                            real raw_scale = dot_product(baseline, to_vector(raw_scale_mu_transformed[t][c, 1:n_covariates_c]));
                             real scale = (softplus == 1) ? 1.4426950408889634 * nico_log1p_exp(raw_scale) :
                                                            nico_exp(raw_scale);
                             vector[n_thr[t]] C_vec_t = get_test_values(C_vec[c], start_index, end_index, t);
@@ -647,47 +768,29 @@ model {
                                                                             prior_beta_of_this_class[, 1]);
                                  }
                             }
-                            target += -nico_normal_lupdf(beta_mu[t][c, 1] | prior_beta_mu_mean[t][c, 1],
-                                                   prior_beta_mu_SD[t][c, 1]);
                             target += nico_Se_Sp_prior_at_chosen_cutoffs_lupdf(
                                       C_baseline | Se_Sp_prior_type,
                                       prior_Se_Sp_dirichlet_A[t, c][1:(n_chosen_cutoffs[t, c] + 1)],
                                       prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
                             target += nico_log(abs(baseline[1])) - nico_log(scale);
-                            if (n_chosen_cutoffs[t, c] >= 2) {
+                            if (scale_replaced == 1) {
                                  real log_scale_derivative = (softplus == 1) ?
                                        nico_log_inv_logit(raw_scale) - nico_log(nico_log(2.0)) : raw_scale;
                                  real C_gap = C_vec_t[chosen_cutoffs[t, c, 2]] - C_vec_t[chosen_cutoffs[t, c, 1]];
-                                 target += -nico_normal_lupdf(raw_scale_mu[t][c, 1] |
-                                                        prior_raw_scale_mu_mean[t][c, 1],
-                                                        prior_raw_scale_mu_SD[t][c, 1]);
                                  target += nico_log(abs(baseline[1])) + nico_log(C_gap) +
                                            log_scale_derivative - 2.0 * nico_log(scale);
-                                 ////
-                                 //// ---- Lambda has no prior of its own: the flat Dirichlet(1, ..., 1) between the chosen
-                                 //// ---- cutoffs, as close as the Box-Cox curve allows:
-                                 ////
                                  if (box_cox == 1) {
                                       target += nico_Box_Cox_lambda_log_density_of_the_flat_Dirichlet(
-                                                lambda[c][t], location, scale, cts_thr_values[t][1:n_thr[t]],
+                                                lambda_transformed[c][t], location, scale, cts_thr_shifted_data[t][1:n_thr[t]],
                                                 chosen_cutoffs[t, c, 1:n_chosen_cutoffs[t, c]], use_probit_link, 0);
                                  }
                             }
                        }
+                       if (box_cox == 0 || scale_replaced == 0) {
+                            lambda_transformed[c][t] ~ nico_normal(prior_boxcox_lambda_mean[c][t], prior_boxcox_lambda_SD[c][t]);
+                       }
                   }
              }
-        }
-        ////
-        to_vector(raw_scale_tau) ~ nico_normal(0.0, to_vector(prior_beta_tau_SD));  //// delta_{s, i, t} ~ normal(0, tau_{i, t}):
-        raw_scale_L_Omega ~ nico_lkj_corr_cholesky(prior_raw_scale_corr_LKJ);
-        ////
-        for (c in 1:2) {
-            log_raw_scale_sigma_MU[c] ~ nico_normal(-1, 0.50);
-            log_raw_scale_sigma_SD[c] ~ nico_normal(0, 0.25);
-            // for (t in 1:n_index_tests) {
-            //     target += log_beta_sigma[t][c]; //// ??? - J not needed as putting prior on heirarchical components.
-            // }
-            // beta_sigma_raw[c] ~ normal(0.0, prior_beta_sigma_SD[c]);
         }
         // target += std_normal_lpdf(to_vector(log_beta_sigma_z));
         // target += std_normal_lpdf(to_vector(log_raw_scale_sigma_z));
@@ -731,7 +834,7 @@ model {
         {
               ////
               //// ---- every term of every test in ONE autodiff node: NicoSIMD's general
-              ////      nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf (the survival
+              ////      nico_binomial_counts_above_cuts_cumul_link_lpmf (the survival
               ////      probability Phi or inv_logit of each term's latent location, its ratio to the previous
               ////      reported cutpoint's, within [1e-10, 1 - 1e-10] as safe_binomial_lpmf, and the binomial log
               ////      probability, every constant included as the original's), the latent location as
@@ -750,7 +853,7 @@ model {
                     (locations_of_all_tests[index_of_the_location_of_each_term] -
                      cutpoints_of_both_classes[index_of_the_cutpoint_of_each_term]) ./
                     scales_of_all_tests[index_of_the_location_of_each_term];
-              target += nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lupmf(
+              target += nico_binomial_counts_above_cuts_cumul_link_lupmf(
                               count_above_the_cutpoint_of_each_term |
                               count_above_the_previous_cutpoint_of_each_term, latent_of_each_term,
                               is_the_first_reported_cutpoint_of_each_term, use_probit_link, 1e-10);
@@ -782,15 +885,15 @@ generated quantities {
           array[n_index_tests] real scale_d_baseline;
           ////
           for (t in 1:n_index_tests) {
-              Xbeta_baseline_nd[t] = dot_product( baseline_case_nd[t][1:n_covariates_nd[t]], 
-                                                  to_vector(beta_mu[t][1, 1:n_covariates_nd[t]]));
-              Xbeta_baseline_d[t] = dot_product( baseline_case_d[t][1:n_covariates_d[t]], 
-                                                 to_vector(beta_mu[t][2, 1:n_covariates_d[t]]));
+              Xbeta_baseline_nd[t] = dot_product( baseline_case_nd[t][1:n_covariates_nd[t]],
+                                                  to_vector(beta_mu_transformed[t][1, 1:n_covariates_nd[t]]));
+              Xbeta_baseline_d[t] = dot_product( baseline_case_d[t][1:n_covariates_d[t]],
+                                                 to_vector(beta_mu_transformed[t][2, 1:n_covariates_d[t]]));
               ////
-              Xraw_scale_baseline_nd[t] = dot_product( baseline_case_nd[t][1:n_covariates_nd[t]], 
-                                                       to_vector(raw_scale_mu[t][1, 1:n_covariates_nd[t]]));
-              Xraw_scale_baseline_d[t] = dot_product( baseline_case_d[t][1:n_covariates_d[t]], 
-                                                      to_vector(raw_scale_mu[t][2, 1:n_covariates_d[t]]));
+              Xraw_scale_baseline_nd[t] = dot_product( baseline_case_nd[t][1:n_covariates_nd[t]],
+                                                       to_vector(raw_scale_mu_transformed[t][1, 1:n_covariates_nd[t]]));
+              Xraw_scale_baseline_d[t] = dot_product( baseline_case_d[t][1:n_covariates_d[t]],
+                                                      to_vector(raw_scale_mu_transformed[t][2, 1:n_covariates_d[t]]));
               ////
               // scale_nd_baseline[t] = ((softplus == 1) ?
               //                        softplus_scaled(Xraw_scale_baseline_nd[t]) : exp(Xraw_scale_baseline_nd[t]));

@@ -19,7 +19,7 @@ functions {
         ////
         //// ---- NicoSIMD's AVX functions (their bodies in NicoSIMD's user header):
         ////
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
               array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
               data real bound);
         real nico_induced_dirichlet_with_Se_Sp_prior_lpdf(vector C, vector alpha, data int link,
@@ -57,8 +57,8 @@ functions {
         vector nico_log1p_exp(vector x);
         vector nico_log_inv_logit(vector x);
         vector nico_log1m_inv_logit(vector x);
-        real nico_log_det_jacobian_of_cutpoints_from_raw_differences(vector C_raw, data int softplus);
-        real nico_log_det_jacobian_of_cutpoints_from_raw_differences(matrix C_raw, data int softplus);
+        real nico_log_det_jac_of_cuts_from_raw_diffs(vector C_raw, data int softplus);
+        real nico_log_det_jac_of_cuts_from_raw_diffs(matrix C_raw, data int softplus);
         real nico_raw_C_to_C_log_det_J_lp(vector C_raw, data int softplus);
         real nico_raw_C_to_C_log_det_J_lp(matrix C_raw, data int softplus);
         array[] matrix nico_map_latent_surv_to_fixed_hetero_C(data array[] vector C,
@@ -90,6 +90,7 @@ functions {
         //// (the nico_ functions of the NicoSIMD versions of the included files:)
         real nico_std_normal_log_qf(real x);
         vector nico_std_normal_log_qf(vector x);
+        real nico_std_normal_lcdf(real x);
         real nico_exp(real x);
         real nico_log(real x);
         real nico_log1m(real x);
@@ -139,7 +140,7 @@ functions {
         real nico_normal_lpdf(array[] real y, real mu, vector sigma);
         real nico_normal_lpdf(array[] real y, real mu, real sigma);
         real nico_normal_lpdf(real y, real mu, real sigma);
-        real nico_lgamma(data real x);
+        real nico_lgamma(real x);
         vector nico_lgamma(vector x);
         real nico_beta_lpdf(real y, data real alpha, data real beta);
         real nico_log_diff_exp(real x, real y);
@@ -193,7 +194,7 @@ data {
         //// ---- prior_Se_Sp_link_mean_SD = (0, 1) at every cutoff, i.e. C_k ~ normal(baseline_location_prior, 1) for every k, kept
         //// ---- in rising order (baseline_location_prior = prior_beta_mu_mean[c, 1]; a single chosen cutoff is NOT alpha = 1):
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior; 2 = Set 0 via Se/Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;

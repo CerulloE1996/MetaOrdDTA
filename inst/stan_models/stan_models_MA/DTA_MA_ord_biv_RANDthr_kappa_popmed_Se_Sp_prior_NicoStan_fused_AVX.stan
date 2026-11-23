@@ -76,7 +76,7 @@ functions {
     real nico_normal_lpdf(array[] real y, real mu, vector sigma);
     real nico_normal_lpdf(array[] real y, real mu, real sigma);
     real nico_normal_lpdf(real y, real mu, real sigma);
-    real nico_lgamma(data real x);
+    real nico_lgamma(real x);
     vector nico_lgamma(vector x);
     real nico_beta_lpdf(real y, data real alpha, data real beta);
     real nico_beta_lpdf(vector y, vector alpha, vector beta);
@@ -86,6 +86,7 @@ functions {
     vector nico_log_diff_exp(vector x, vector y);
     real nico_std_normal_log_qf(real x);
     vector nico_std_normal_log_qf(vector x);
+    real nico_std_normal_lcdf(real x);
     real nico_student_t_lpdf(vector y, real nu, vector mu, vector sigma);
     real nico_student_t_lpdf(vector y, real nu, vector mu, real sigma);
     real nico_student_t_lpdf(vector y, real nu, real mu, vector sigma);
@@ -95,7 +96,7 @@ functions {
     real nico_student_t_lpdf(array[] real y, real nu, real mu, vector sigma);
     real nico_student_t_lpdf(array[] real y, real nu, real mu, real sigma);
     real nico_student_t_lpdf(real y, real nu, real mu, real sigma);
-    real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+    real nico_binomial_counts_above_cuts_cumul_link_lpmf(
           array[] int n, array[] int n_previous, vector latent, data vector is_first, data int link,
           data real bound);
         ////
@@ -129,7 +130,7 @@ functions {
                 data array[] int cutpoint_k_of_each_C,
                 data int link,
                 real location);
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
                 array[,,] int n,
                 array[,,] int n_previous,
                 matrix locations,
@@ -338,7 +339,7 @@ data {
         //// ---- Priors directly on Sp (c = 1) and Se (c = 2) at chosen cutoffs:
         //// ---- Types 1 and 3 use P = Sp and 1 - Se; types 2 and 4 use Sp and Se:
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior; 2 = prior set 0 through the Se / Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original dirichlet_phi prior; 1 = Se / Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;

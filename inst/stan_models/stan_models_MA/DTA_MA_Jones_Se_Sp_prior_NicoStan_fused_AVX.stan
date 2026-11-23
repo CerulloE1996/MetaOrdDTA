@@ -64,7 +64,7 @@ functions {
     real nico_normal_lpdf(array[] real y, real mu, vector sigma);
     real nico_normal_lpdf(array[] real y, real mu, real sigma);
     real nico_normal_lpdf(real y, real mu, real sigma);
-    real nico_lgamma(data real x);
+    real nico_lgamma(real x);
     vector nico_lgamma(vector x);
     real nico_beta_lpdf(real y, data real alpha, data real beta);
     real nico_beta_lpdf(vector y, vector alpha, vector beta);
@@ -86,6 +86,7 @@ functions {
     vector nico_log_diff_exp(vector x, vector y);
     real nico_std_normal_log_qf(real x);
     vector nico_std_normal_log_qf(vector x);
+    real nico_std_normal_lcdf(real x);
         ////
         //// ---- Include files to compile the necessary custom (user-defined) Stan functions:
         ////
@@ -93,7 +94,7 @@ functions {
         //// ---- Fused NicoSIMD C++ functions (bodies in NicoSIMD/include/NicoSIMD):
         ////
         vector nico_box_cox_C_raw_and_C(real lambda, data vector log_x);
-        real nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lpmf(
+        real nico_binomial_counts_above_cuts_cumul_link_lpmf(
                 array[,,] int n,
                 array[,,] int n_previous,
                 matrix Xbeta,
@@ -594,7 +595,7 @@ model {
         ////
         //// ---- Log-likelihood:
         ////
-        target += nico_binomial_counts_above_successive_cutpoints_of_a_cumulative_link_lupmf(
+        target += nico_binomial_counts_above_cuts_cumul_link_lupmf(
                         x_2 | n, Xbeta, Xscale, C, cutpoint_index,
                         n_obs_cutpoints, K_fold_CV_indicator, use_probit_link, 1e-10);
 }

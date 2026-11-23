@@ -1,5 +1,5 @@
-// NicoSIMD_AVX512 version of DTA_MA_ord_biv_FIXEDthr_Se_Sp_prior.stan written by NicoStan (source model md5 6a5d49f6f481fc729d0e56c0a2c31d34; NicoSIMD declarations md5 7f272e2ac00d6303123b13fb8f59653e; writer implementation md5 f6843a34264d79c6ed96effa2d04b0c4)
-// NicoSIMD functions used: exp, log, log1m, log1p_exp, log1m_exp, inv_logit, log_inv_logit, Phi, inv_Phi, tanh, logit, log1m_inv_logit, normal, lgamma, beta, dirichlet, lkj_corr_cholesky, log_diff_exp, std_normal_log_qf, log_sum_exp
+// NicoSIMD_AVX512 version of DTA_MA_ord_biv_FIXEDthr_Se_Sp_prior.stan written by NicoStan (source model md5 9fcd6b2e1016a3a7225546511301b66b; NicoSIMD declarations md5 e66ff8ff811e3e63c41449d24ec30a8b; writer implementation md5 6bb75965331afdf55944ee465bfac0dc)
+// NicoSIMD functions used: exp, log, log1m, log1p_exp, log1m_exp, inv_logit, log_inv_logit, Phi, inv_Phi, tanh, logit, log1m_inv_logit, normal, lgamma, beta, dirichlet, lkj_corr_cholesky, log_diff_exp, std_normal_log_qf, std_normal_lcdf, log_sum_exp
 
 
 
@@ -63,7 +63,7 @@ functions {
     real nico_normal_lpdf(array[] real y, real mu, vector sigma);
     real nico_normal_lpdf(array[] real y, real mu, real sigma);
     real nico_normal_lpdf(real y, real mu, real sigma);
-    real nico_lgamma(data real x);
+    real nico_lgamma(real x);
     vector nico_lgamma(vector x);
     real nico_beta_lpdf(real y, data real alpha, data real beta);
     real nico_beta_lpdf(vector y, vector alpha, vector beta);
@@ -73,6 +73,7 @@ functions {
     vector nico_log_diff_exp(vector x, vector y);
     real nico_std_normal_log_qf(real x);
     vector nico_std_normal_log_qf(vector x);
+    real nico_std_normal_lcdf(real x);
     real nico_log_sum_exp(vector x);
     real nico_log_sum_exp(row_vector x);
     real nico_log_sum_exp(matrix x);
@@ -169,7 +170,7 @@ functions {
                   -5.52732585071170757e+00, -7.67407824125703453e+00, -1.03468101270751269e+01, -1.36185797828409267e+01,
                   -1.76020197436324182e+01, -2.24843031451895001e+01, -2.86212344883107441e+01, -3.69042806607303291e+01 ]';
               real sum_seg = sum(alpha_of_the_segments);
-              real lg_const = lgamma(sum_seg) - sum(nico_lgamma(alpha_of_the_segments));
+              real lg_const = nico_lgamma(sum_seg) - sum(nico_lgamma(alpha_of_the_segments));
               real inv_v0 = 1.0 / v0;
               real b_star = 0.0;
               {
@@ -190,8 +191,8 @@ functions {
                     vector[m] lf;
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
-                                lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lF[j] = nico_std_normal_lcdf(z[j] |);
+                                lS[j] = nico_std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -249,8 +250,8 @@ functions {
                     vector[m] lf;
                     if (use_probit_link == 1) {
                           for (j in 1:m) {
-                                lF[j] = std_normal_lcdf(z[j] |);
-                                lS[j] = std_normal_lccdf(z[j] |);
+                                lF[j] = nico_std_normal_lcdf(z[j] |);
+                                lS[j] = nico_std_normal_lcdf(-z[j] |);
                                 lf[j] = -0.5 * square(z[j]) - 0.91893853320467274178;
                           }
                     } else {
@@ -325,7 +326,7 @@ data {
         //// ---- prior_Se_Sp_link_mean_SD = (0, 1) at every cutoff, i.e. C_k ~ normal(baseline_location_prior, 1) for every k, kept
         //// ---- in rising order (baseline_location_prior = prior_beta_mu_mean[c, 1]; a single chosen cutoff is NOT alpha = 1):
         ////
-        int<lower=0, upper=2> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior; 2 = Set 0 via Se/Sp prior
+        int<lower=0, upper=1> use_Se_Sp_prior;     //// 0 = original cutpoint prior; 1 = Se/Sp prior
         int<lower=1, upper=4> Se_Sp_prior_type;    //// 1 = Dirichlet, 2-3 = Betas, 4 = link-scale Normal
         int<lower=0, upper=n_thr> n_chosen_cutoffs_max;
         array[2] int<lower=0, upper=n_chosen_cutoffs_max> n_chosen_cutoffs;
@@ -460,24 +461,7 @@ model {
         //// ---- Induced-dirichlet ** Prior ** model:
         ////
         for (c in 1:2) {
-             if (use_Se_Sp_prior == 2 && n_chosen_cutoffs[c] > 0) {
-                    matrix[n_chosen_cutoffs[c], 2] prior_beta_of_this_class = prior_Se_Sp_beta[c][1:n_chosen_cutoffs[c], ];
-                    matrix[n_chosen_cutoffs[c], 2] prior_link_mean_SD_of_this_class = prior_Se_Sp_link_mean_SD[c][1:n_chosen_cutoffs[c], ];
-                    if (c == 2) {
-                         prior_link_mean_SD_of_this_class[, 1] = - prior_link_mean_SD_of_this_class[, 1];
-                         if (Se_Sp_prior_type == 2) {
-                              prior_beta_of_this_class = append_col(prior_beta_of_this_class[, 2],
-                                                                    prior_beta_of_this_class[, 1]);
-                         }
-                    }
-                    vector[n_thr] C_mu_minus_baseline_location_prior = C[c] - baseline_location_prior[c];
-                    target += induced_dirichlet_with_Se_Sp_prior_lupdf(
-                              C_mu_minus_baseline_location_prior | prior_dirichlet_alpha[c],
-                              alpha_of_the_segments[c][1:(n_chosen_cutoffs[c] + 1)],
-                              chosen_cutoffs[c, 1:n_chosen_cutoffs[c]], Se_Sp_prior_type,
-                              prior_Se_Sp_dirichlet_A[c][1:(n_chosen_cutoffs[c] + 1)],
-                              prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
-             } else if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[c] > 0) {
+             if (use_Se_Sp_prior == 1 && n_chosen_cutoffs[c] > 0) {
                     matrix[n_chosen_cutoffs[c], 2] prior_beta_of_this_class = prior_Se_Sp_beta[c][1:n_chosen_cutoffs[c], ];
                     matrix[n_chosen_cutoffs[c], 2] prior_link_mean_SD_of_this_class = prior_Se_Sp_link_mean_SD[c][1:n_chosen_cutoffs[c], ];
                     if (c == 2) {
@@ -507,13 +491,9 @@ model {
                               prior_beta_of_this_class, prior_link_mean_SD_of_this_class, use_probit_link);
              } else {
                     vector[n_thr] C_mu_minus_baseline_location_prior = C[c] - baseline_location_prior[c];
-                    vector[n_cat] Ind_Dir_ord_prob;
-                    if (use_probit_link == 1) Ind_Dir_ord_prob = cumul_probs_to_ord_probs(nico_Phi(C_mu_minus_baseline_location_prior));
-                    else                      Ind_Dir_ord_prob = cumul_probs_to_ord_probs(nico_inv_logit(C_mu_minus_baseline_location_prior));
-                    Ind_Dir_ord_prob ~ induced_dirichlet_given_C(
-                                       C_mu_minus_baseline_location_prior,
-                                       prior_dirichlet_alpha[c],
-                                       use_probit_link);
+                    target += induced_dirichlet_given_C_on_the_log_scale_lupdf(
+                              C_mu_minus_baseline_location_prior | prior_dirichlet_alpha[c], use_probit_link)
+                              - (nico_lgamma(sum(prior_dirichlet_alpha[c])) - sum(nico_lgamma(prior_dirichlet_alpha[c])));
              }
         }
         //// 
@@ -649,6 +629,8 @@ generated quantities {
       }
 
 }
+
+
 
 
 

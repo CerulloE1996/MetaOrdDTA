@@ -1,4 +1,4 @@
-// NicoSIMD version of Stan_fns_ordinal.stan written by NicoStan (included file md5 51e7c008caf53182d352550eb96b6754; NicoSIMD declarations md5 7f272e2ac00d6303123b13fb8f59653e; writer implementation md5 f6843a34264d79c6ed96effa2d04b0c4)
+// NicoSIMD version of Stan_fns_ordinal.stan written by NicoStan (included file md5 4be6edd62825cc3bf86605dc6432f9c9; NicoSIMD declarations md5 e66ff8ff811e3e63c41449d24ec30a8b; writer implementation md5 6bb75965331afdf55944ee465bfac0dc)
 
 
 ////
@@ -1185,8 +1185,8 @@ real induced_dirichlet_given_C_on_the_log_scale_lpdf(vector C,
         vector[n_thr] log_S;
         if (use_probit_link == 1) {
           for (k in 1:n_thr) {
-            log_F[k] = std_normal_lcdf(C[k] |);
-            log_S[k] = std_normal_lccdf(C[k] |);
+            log_F[k] = nico_std_normal_lcdf(C[k] |);
+            log_S[k] = nico_std_normal_lcdf(-C[k] |);
           }
         } else {
           log_F = nico_log_inv_logit(C);
@@ -1198,7 +1198,7 @@ real induced_dirichlet_given_C_on_the_log_scale_lpdf(vector C,
         for (k in 2:n_thr) {
           log_p[k] = (C[k - 1] >= 0) ? nico_log_diff_exp(log_S[k - 1], log_S[k]) : nico_log_diff_exp(log_F[k], log_F[k - 1]);
         }
-        real log_prob = lgamma(sum(alpha)) - sum(nico_lgamma(alpha));
+        real log_prob = nico_lgamma(sum(alpha)) - sum(nico_lgamma(alpha));
         for (j in 1:(n_thr + 1)) {
           if (alpha[j] != 1.0) log_prob += (alpha[j] - 1.0) * log_p[j];
         }
@@ -1229,21 +1229,27 @@ real Se_Sp_prior_at_chosen_cutoffs_lpdf(vector C_baseline_at_chosen_cutoffs,
 
         real log_prob = 0.0;
         //// Selected baseline values follow the ordered curve.
-        if (Se_Sp_prior_type == 1 || Se_Sp_prior_type == 2) {
-             vector[num_elements(C_baseline_at_chosen_cutoffs)] P_at_chosen_cutoffs = (use_probit_link == 1) ?
-                   nico_Phi(C_baseline_at_chosen_cutoffs) : nico_inv_logit(C_baseline_at_chosen_cutoffs);
-             if (Se_Sp_prior_type == 1) {
-                  //// Dirichlet on the segment sums:
-                  log_prob += nico_dirichlet_lupdf(cumul_probs_to_ord_probs(P_at_chosen_cutoffs) | prior_Se_Sp_dirichlet_A);
-             } else {
-                  log_prob += nico_beta_lupdf(P_at_chosen_cutoffs | prior_Se_Sp_beta[, 1], prior_Se_Sp_beta[, 2]);
-             }
+        if (Se_Sp_prior_type == 1) {
+             //// Dirichlet on the segment sums (log scale), with the Jacobian from P to the link:
+             log_prob += induced_dirichlet_given_C_on_the_log_scale_lupdf(C_baseline_at_chosen_cutoffs | prior_Se_Sp_dirichlet_A, use_probit_link)
+                         - (nico_lgamma(sum(prior_Se_Sp_dirichlet_A)) - sum(nico_lgamma(prior_Se_Sp_dirichlet_A)));
+        } else if (Se_Sp_prior_type == 2) {
+             //// Beta on each P (log scale), with the Jacobian from P to the link:
+             int n_chosen_cutoffs = num_elements(C_baseline_at_chosen_cutoffs);
+             vector[n_chosen_cutoffs] log_P;
+             vector[n_chosen_cutoffs] log1m_P;
              if (use_probit_link == 1) {
+                  for (j in 1:n_chosen_cutoffs) {
+                       log_P[j] = nico_std_normal_lcdf(C_baseline_at_chosen_cutoffs[j] |);
+                       log1m_P[j] = nico_std_normal_lcdf(-C_baseline_at_chosen_cutoffs[j] |);
+                  }
                   log_prob += nico_normal_lupdf(C_baseline_at_chosen_cutoffs | 0, 1);
              } else {
-                  log_prob += sum(nico_log_inv_logit(C_baseline_at_chosen_cutoffs) +
-                                  nico_log1m_inv_logit(C_baseline_at_chosen_cutoffs));
+                  log_P = nico_log_inv_logit(C_baseline_at_chosen_cutoffs);
+                  log1m_P = nico_log1m_inv_logit(C_baseline_at_chosen_cutoffs);
+                  log_prob += sum(log_P + log1m_P);
              }
+             log_prob += sum((prior_Se_Sp_beta[, 1] - 1.0) .* log_P + (prior_Se_Sp_beta[, 2] - 1.0) .* log1m_P);
         } else {
              log_prob += nico_normal_lupdf(C_baseline_at_chosen_cutoffs | prior_Se_Sp_link_mean_SD[, 1],
                                      prior_Se_Sp_link_mean_SD[, 2]);
@@ -1267,40 +1273,61 @@ real induced_dirichlet_with_Se_Sp_prior_lpdf(vector C_shifted,
 
         int n_thr = num_elements(C_shifted);
         int n_chosen_cutoffs = num_elements(chosen_cutoffs);
-        vector[n_thr] P = (use_probit_link == 1) ? nico_Phi(C_shifted) : nico_inv_logit(C_shifted);
-        vector[n_thr + 1] p_ord = cumul_probs_to_ord_probs(P);
-        vector[n_chosen_cutoffs] P_at_chosen_cutoffs = P[chosen_cutoffs];
-        vector[n_chosen_cutoffs + 1] segment_probs = cumul_probs_to_ord_probs(P_at_chosen_cutoffs);
+        vector[n_chosen_cutoffs] C_at_chosen_cutoffs = C_shifted[chosen_cutoffs];
+        vector[n_chosen_cutoffs] log_P;
+        vector[n_chosen_cutoffs] log1m_P;
+        if (use_probit_link == 1) {
+             for (j in 1:n_chosen_cutoffs) {
+                  log_P[j] = nico_std_normal_lcdf(C_at_chosen_cutoffs[j] |);
+                  log1m_P[j] = nico_std_normal_lcdf(-C_at_chosen_cutoffs[j] |);
+             }
+        } else {
+             log_P = nico_log_inv_logit(C_at_chosen_cutoffs);
+             log1m_P = nico_log1m_inv_logit(C_at_chosen_cutoffs);
+        }
+        vector[n_chosen_cutoffs + 1] log_segment_probs;
+        log_segment_probs[1] = log_P[1];
+        log_segment_probs[n_chosen_cutoffs + 1] = log1m_P[n_chosen_cutoffs];
+        for (j in 2:n_chosen_cutoffs) {
+             log_segment_probs[j] = (C_at_chosen_cutoffs[j - 1] >= 0) ? nico_log_diff_exp(log1m_P[j - 1], log1m_P[j]) :
+                                                                        nico_log_diff_exp(log_P[j], log_P[j - 1]);
+        }
         ////
-        //// ---- induced Dirichlet minus the Dirichlet of the segment sums:
+        //// ---- induced Dirichlet minus the Dirichlet of the segment sums (log scale):
         ////
-        real log_prob = induced_dirichlet_given_C_lupdf(p_ord | C_shifted, alpha, use_probit_link);
-        log_prob += - nico_dirichlet_lupdf(segment_probs | alpha_of_the_segments);
+        real log_prob = induced_dirichlet_given_C_on_the_log_scale_lupdf(C_shifted | alpha, use_probit_link)
+                        - (nico_lgamma(sum(alpha)) - sum(nico_lgamma(alpha)));
+        for (j in 1:(n_chosen_cutoffs + 1)) {
+             if (alpha_of_the_segments[j] != 1.0) log_prob += - (alpha_of_the_segments[j] - 1.0) * log_segment_probs[j];
+        }
         ////
-        //// ---- prior on P at the chosen cutoffs:
+        //// ---- prior on P at the chosen cutoffs (log scale):
         ////
         if (Se_Sp_prior_type == 1) {
              //// Dirichlet on the segment sums:
-             log_prob += nico_dirichlet_lupdf(segment_probs | prior_Se_Sp_dirichlet_A);
+             for (j in 1:(n_chosen_cutoffs + 1)) {
+                  if (prior_Se_Sp_dirichlet_A[j] != 1.0) log_prob += (prior_Se_Sp_dirichlet_A[j] - 1.0) * log_segment_probs[j];
+             }
         } else if (Se_Sp_prior_type == 2) {
              //// Beta on each P, restricted to rising P (normaliser constant):
-             log_prob += nico_beta_lupdf(P_at_chosen_cutoffs | prior_Se_Sp_beta[, 1], prior_Se_Sp_beta[, 2]);
+             log_prob += sum((prior_Se_Sp_beta[, 1] - 1.0) .* log_P + (prior_Se_Sp_beta[, 2] - 1.0) .* log1m_P);
         } else if (Se_Sp_prior_type == 4) {
              //// Normal on the link scale, restricted to rising P (with the Jacobian from P to the link):
-             log_prob += nico_normal_lupdf(C_shifted[chosen_cutoffs] | prior_Se_Sp_link_mean_SD[, 1],
+             log_prob += nico_normal_lupdf(C_at_chosen_cutoffs | prior_Se_Sp_link_mean_SD[, 1],
                                      prior_Se_Sp_link_mean_SD[, 2]);
              if (use_probit_link == 1) {
-                  log_prob += - nico_normal_lupdf(C_shifted[chosen_cutoffs] | 0, 1);
+                  log_prob += - nico_normal_lupdf(C_at_chosen_cutoffs | 0, 1);
              } else {
-                  log_prob += - sum(nico_log_inv_logit(C_shifted[chosen_cutoffs]) +
-                                    nico_log1m_inv_logit(C_shifted[chosen_cutoffs]));
+                  log_prob += - sum(log_P + log1m_P);
              }
         } else {
-             //// Beta on each (P_j - P_{j-1}) / (1 - P_{j-1}):
-             vector[n_chosen_cutoffs] P_previous = append_row(0.0, P_at_chosen_cutoffs[1:(n_chosen_cutoffs - 1)]);
-             log_prob += nico_beta_lupdf(segment_probs[1:n_chosen_cutoffs] ./ (1.0 - P_previous) |
-                                   prior_Se_Sp_beta[, 1], prior_Se_Sp_beta[, 2]);
-             log_prob += - sum(nico_log1m(P_previous));
+             //// Beta on each (P_j - P_{j-1}) / (1 - P_{j-1}), minus each log(1 - P_{j-1}):
+             for (j in 1:n_chosen_cutoffs) {
+                  real log1m_P_previous = (j == 1) ? 0.0 : log1m_P[j - 1];
+                  real log_u = log_segment_probs[j] - log1m_P_previous;
+                  real log1m_u = log1m_P[j] - log1m_P_previous;
+                  log_prob += (prior_Se_Sp_beta[j, 1] - 1.0) * log_u + (prior_Se_Sp_beta[j, 2] - 1.0) * log1m_u - log1m_P_previous;
+             }
         }
         return log_prob;
 
