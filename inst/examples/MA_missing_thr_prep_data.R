@@ -686,10 +686,10 @@ if (!is.null(target_proportion_missing_of_the_sim)) {
 ##
 ## ------------------- Apply ** MISSING THRESHOLDS ** to GAD-2 data/test: -----------------------------------------------------------------------------
 ##
-source(file.path(local_pkg_dir, "Klaus_et_al_collab_R_fns.R"))
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "code", "older_versions", "Klaus_et_al_collab_R_fns.R"))
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_GAD2_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_GAD2.RDS"))
+x_GAD2_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_GAD2.RDS"))
 ##
 x_GAD2_w_missing_thr <- if (!is.null(target_proportion_missing_of_the_sim)) {
       apply_missingness_at_the_target_of_the_sim( x_complete = x_GAD2,
@@ -719,9 +719,9 @@ x_GAD2_REAL
 ##
 ## ------------------- Apply ** MISSING THRESHOLDS ** to HADS data/test: -----------------------------------------------------------------------------
 ##
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_HADS_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_HADS.RDS"))
+x_HADS_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_HADS.RDS"))
 ##
 x_HADS_w_missing_thr <- if (!is.null(target_proportion_missing_of_the_sim)) {
       apply_missingness_at_the_target_of_the_sim( x_complete = x_HADS,
@@ -757,9 +757,9 @@ sum(x_HADS_REAL$nondiseased[, 1], na.rm =TRUE)
 ##
 ## ------------------- Apply ** MISSING THRESHOLDS ** to BAI data/test: -----------------------------------------------------------------------------
 ##
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_BAI_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_BAI.RDS"))
+x_BAI_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_BAI.RDS"))
 ##
 x_BAI_w_missing_thr <- if (!is.null(target_proportion_missing_of_the_sim)) {
       apply_missingness_at_the_target_of_the_sim( x_complete = x_BAI,
@@ -791,9 +791,9 @@ x_BAI_REAL
 ##
 ## ------------------- Apply ** MISSING THRESHOLDS ** to GAD-7 data/test: -----------------------------------------------------------------------------
 ##
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_GAD7_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_GAD7.RDS"))
+x_GAD7_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_GAD7.RDS"))
 ##
 x_GAD7_w_missing_thr <- apply_missingness_pattern( x_complete = x_GAD7,
                                                    x_pattern  = x_GAD7_REAL,

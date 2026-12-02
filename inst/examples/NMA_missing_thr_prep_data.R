@@ -665,10 +665,10 @@ x_GAD7[[1]]
 
 
 
-source(file.path(local_pkg_dir, "Klaus_et_al_collab_R_fns.R"))
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "code", "older_versions", "Klaus_et_al_collab_R_fns.R"))
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_GAD2_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_GAD2.RDS"))
+x_GAD2_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_GAD2.RDS"))
 ##
 x_GAD2_w_missing_thr <- apply_missingness_pattern( x_complete = x_GAD2,
                                                    x_pattern = x_GAD2_REAL,
@@ -689,10 +689,10 @@ x_GAD2_REAL
 
 
 
-source(file.path(local_pkg_dir, "Klaus_et_al_collab_R_fns.R"))
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "code", "older_versions", "Klaus_et_al_collab_R_fns.R"))
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_HADS_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_HADS.RDS"))
+x_HADS_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_HADS.RDS"))
 ##
 x_HADS_w_missing_thr <- apply_missingness_pattern( x_complete = x_HADS,
                                                    x_pattern = x_HADS_REAL,
@@ -711,10 +711,10 @@ x_HADS_REAL
 
 
 
-source(file.path(local_pkg_dir, "Klaus_et_al_collab_R_fns.R"))
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "code", "older_versions", "Klaus_et_al_collab_R_fns.R"))
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_BAI_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_BAI.RDS"))
+x_BAI_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_BAI.RDS"))
 ##
 x_BAI_w_missing_thr <- apply_missingness_pattern(  x_complete = x_BAI,
                                                    x_pattern = x_BAI_REAL,
@@ -734,10 +734,10 @@ x_BAI_REAL
 
 
 
-source(file.path(local_pkg_dir, "Klaus_et_al_collab_R_fns.R"))
-# source(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
+source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "code", "older_versions", "Klaus_et_al_collab_R_fns.R"))
+# source(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "make_Klaus_et_al_data.R")) ## to get "x_gad2" dataset
 ##
-x_GAD7_REAL <- readRDS(file.path(local_pkg_dir, "temp_old", "Klaus_et_al_data", "real_x_GAD7.RDS"))
+x_GAD7_REAL <- readRDS(file.path(dirname(dirname(local_pkg_dir)), "Klaus_collab_NMA_work", "Klaus_et_al_data", "real_x_GAD7.RDS"))
 ##
 x_GAD7_w_missing_thr <- apply_missingness_pattern( x_complete = x_GAD7,
                                                    x_pattern  = x_GAD7_REAL,
