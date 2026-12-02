@@ -1319,40 +1319,53 @@ R_fn_compute_MR_complete_new_baseline_analysis_v2 <- function( debugging = FALSE
 #' generate_comparison_metadata
 #' @keywords internal
 #' @export
-generate_comparison_metadata <- function(n_thr, 
-                                         test_names = NULL) {
+generate_comparison_metadata <- function( n_thr,
+                                          test_names,
+                                          thresholds_list) {
   
   n_tests <- length(n_thr)
-  
-  if (is.null(test_names)) {
+  if (missing(test_names) || is.null(test_names)) {
     test_names <- paste0("Test", 1:n_tests)
   }
+  if (missing(thresholds_list)) {
+    thresholds_list <- NULL
+  }
   
-  # Generate in EXACT same order as Stan
-  metadata <- tibble()
+  # Generate in EXACT same order as Stan / Rcpp_fn_compute_NMA_comparisons (vectorised, O(N) instead of O(N^2) bind_rows)
+  meta_chunks <- list()
+  idx_chunk <- 0L
   
-  for (t1 in 1:(n_tests-1)) {
-    for (t2 in (t1+1):n_tests) {
-      for (k1 in 1:n_thr[t1]) {
-        for (k2 in 1:n_thr[t2]) {
-          metadata <- bind_rows(
-            metadata,
-            tibble(
-              test1 = t1,
-              test2 = t2,
-              test1_name = test_names[t1],
-              test2_name = test_names[t2],
-              threshold1 = k1,
-              threshold2 = k2,
-              comparison = paste0(test_names[t1], "_vs_", test_names[t2]),
-              threshold_pair = paste0("thr", k1, "_vs_thr", k2)
-            )
-          )
-        }
-      }
+  for (t1 in 1:(n_tests - 1)) {
+    ks1 <- if (is.null(thresholds_list)) seq_len(n_thr[t1]) else thresholds_list[[t1]]
+    if (length(ks1) == 0L) next
+    for (t2 in (t1 + 1):n_tests) {
+      ks2 <- if (is.null(thresholds_list)) seq_len(n_thr[t2]) else thresholds_list[[t2]]
+      if (length(ks2) == 0L) next
+      idx_chunk <- idx_chunk + 1L
+      grid <- expand.grid(k2 = ks2, k1 = ks1, KEEP.OUT.ATTRS = FALSE)
+      meta_chunks[[idx_chunk]] <- tibble( test1 = t1,
+                                          test2 = t2,
+                                          test1_name = test_names[t1],
+                                          test2_name = test_names[t2],
+                                          threshold1 = grid$k1,
+                                          threshold2 = grid$k2,
+                                          comparison = paste0(test_names[t1], "_vs_", test_names[t2]),
+                                          threshold_pair = paste0("thr", grid$k1, "_vs_thr", grid$k2))
     }
   }
   
+  if (length(meta_chunks) == 0L) {
+    return(tibble( test1 = integer(0),
+                   test2 = integer(0),
+                   test1_name = character(0),
+                   test2_name = character(0),
+                   threshold1 = integer(0),
+                   threshold2 = integer(0),
+                   comparison = character(0),
+                   threshold_pair = character(0)))
+  }
+  
+  metadata <- bind_rows(meta_chunks)
   return(metadata)
   
 }
@@ -1367,55 +1380,100 @@ generate_comparison_metadata <- function(n_thr,
 #' R_fn_using_Rcpp_compute_NMA_comparisons_posthoc
 #' @keywords internal
 #' @export
-R_fn_using_Rcpp_compute_NMA_comparisons_posthoc <- function( trace_gq, 
-                                                       n_thr,
-                                                       test_names = NULL
+R_fn_using_Rcpp_compute_NMA_comparisons_posthoc <- function( trace_gq,
+                                                             n_thr,
+                                                             test_names,
+                                                             relevant_thresholds
 ) {
   
         require(Rcpp)
         require(dplyr)
+        require(tibble)
         
-        # Source the C++ code (or have it in the package src/)
-        # sourceCpp("nma_comparisons.cpp")
+        if (missing(test_names)) {
+          test_names <- NULL
+        }
+        if (missing(relevant_thresholds)) {
+          relevant_thresholds <- NULL
+        }
         
-        # Pre-compute indices
         n_tests <- length(n_thr)
+        if (is.null(test_names)) {
+          test_names_eff <- paste0("Test", seq_len(n_tests))
+        } else {
+          test_names_eff <- test_names
+        }
+        
+        # Determine thresholds to compute per test (either all 1:n_thr[t], or only those requested in relevant_thresholds)
+        thresholds_list <- vector("list", n_tests)
+        use_subset <- (!is.null(relevant_thresholds) && is.list(relevant_thresholds) &&
+                       !is.null(names(relevant_thresholds)) && any(test_names_eff %in% names(relevant_thresholds)))
+        for (t in seq_len(n_tests)) {
+          if (use_subset) {
+            ks <- relevant_thresholds[[test_names_eff[t]]]
+            if (is.null(ks)) {
+              thresholds_list[[t]] <- integer(0)
+            } else {
+              ks <- as.integer(unique(ks))
+              thresholds_list[[t]] <- ks[ks >= 1L & ks <= n_thr[t]]
+            }
+          } else {
+            thresholds_list[[t]] <- seq_len(n_thr[t])
+          }
+        }
+        n_thr_eff <- as.integer(lengths(thresholds_list))
+        
+        # Subset trace_gq to ONLY the required Se_baseline / Sp_baseline slices before flattening for C++
         param_names <- dimnames(trace_gq)[[3]]
+        keep_params <- character(0)
+        for (t in seq_len(n_tests)) {
+          ks <- thresholds_list[[t]]
+          if (length(ks) > 0L) {
+            keep_params <- c(keep_params,
+                             paste0("Se_baseline[", t, ",", ks, "]"),
+                             paste0("Sp_baseline[", t, ",", ks, "]"))
+          }
+        }
+        keep_idx <- match(keep_params, param_names)
+        if (any(is.na(keep_idx))) {
+          stop("Missing Se_baseline / Sp_baseline parameters in trace_gq: ",
+               paste(keep_params[is.na(keep_idx)], collapse = ", "))
+        }
         
-        Se_indices_list <- list()
-        Sp_indices_list <- list()
+        trace_gq_sub <- trace_gq[, , keep_idx, drop = FALSE]
+        sub_names <- dimnames(trace_gq_sub)[[3]]
         
-        for (t in 1:n_tests) {
-          Se_indices_list[[t]] <- list()
-          Sp_indices_list[[t]] <- list()
-          
-          for (k in 1:n_thr[t]) {
-            Se_param <- paste0("Se_baseline[", t, ",", k, "]")
-            Sp_param <- paste0("Sp_baseline[", t, ",", k, "]")
-            
-            Se_indices_list[[t]][[k]] <- which(param_names == Se_param)[1]
-            Sp_indices_list[[t]][[k]] <- which(param_names == Sp_param)[1]
+        Se_indices_list <- vector("list", n_tests)
+        Sp_indices_list <- vector("list", n_tests)
+        for (t in seq_len(n_tests)) {
+          ks <- thresholds_list[[t]]
+          if (length(ks) > 0L) {
+            Se_indices_list[[t]] <- as.list(match(paste0("Se_baseline[", t, ",", ks, "]"), sub_names))
+            Sp_indices_list[[t]] <- as.list(match(paste0("Sp_baseline[", t, ",", ks, "]"), sub_names))
+          } else {
+            Se_indices_list[[t]] <- list()
+            Sp_indices_list[[t]] <- list()
           }
         }
         
-        # Flatten array for C++
-        trace_dims <- dim(trace_gq)
-        trace_gq_vec <- as.vector(trace_gq)
+        # Flatten subsetted array for C++
+        trace_dims <- dim(trace_gq_sub)
+        trace_gq_vec <- as.vector(trace_gq_sub)
         
         # Call C++ function
-        result <- Rcpp_fn_compute_NMA_comparisons(
-          trace_gq_vec = trace_gq_vec,
-          trace_dims = trace_dims,
-          Se_indices_list = Se_indices_list,
-          Sp_indices_list = Sp_indices_list,
-          n_thr = n_thr
-        )
+        result <- Rcpp_fn_compute_NMA_comparisons( trace_gq_vec = trace_gq_vec,
+                                                   trace_dims = trace_dims,
+                                                   Se_indices_list = Se_indices_list,
+                                                   Sp_indices_list = Sp_indices_list,
+                                                   n_thr = n_thr_eff)
         
         # Add metadata
-        comp_metadata <- generate_comparison_metadata(n_thr, test_names)
+        comp_metadata <- generate_comparison_metadata( n_thr = n_thr_eff,
+                                                       test_names = test_names,
+                                                       thresholds_list = thresholds_list)
         
         # Combine with summaries
-        final_result <- tibble(cbind(comp_metadata, result$summaries))
+        final_result <- as_tibble(cbind(comp_metadata, result$summaries))
         
         return(final_result)
   

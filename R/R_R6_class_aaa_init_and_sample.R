@@ -779,7 +779,7 @@ MetaOrd_model <- R6::R6Class("MetaOrd_model",
                                 ##
                                 self$init_lists_per_chain <- local_model_samples_obj$init_lists_per_chain
                                                                                      
-                                return(invisible(self))
+                                return(value_not_printed <- self)
                           
                                         
                       
@@ -1684,7 +1684,8 @@ MetaOrd_model <- R6::R6Class("MetaOrd_model",
                              if (n_covariates == 1) {   # No covariates - extract directly
                                
                                      covariates <- FALSE
-                                     tibble_comp <- self$extract_NMA_comparisons(test_names = test_names)
+                                     tibble_comp <- self$extract_NMA_comparisons( test_names = test_names,
+                                                                                  relevant_thresholds = relevant_thresholds)
                                
                              } else { # Meta-regression - use STORED comparisons
                                
@@ -1725,10 +1726,16 @@ MetaOrd_model <- R6::R6Class("MetaOrd_model",
                    #'@param test_names ...
                    #'@return NMA comparisons summary
                    #'
-                   extract_NMA_comparisons = function( debugging = FALSE,
-                                                       test_names = NULL,
-                                                       MR_scenario = NULL
+                   extract_NMA_comparisons = function( debugging,
+                                                       test_names,
+                                                       MR_scenario,
+                                                       relevant_thresholds
                    ) {
+                     
+                             if (missing(debugging)) debugging <- FALSE
+                             if (missing(test_names)) test_names <- NULL
+                             if (missing(MR_scenario)) MR_scenario <- NULL
+                             if (missing(relevant_thresholds)) relevant_thresholds <- NULL
                      
                              if (is.null(self$internal_obj)) {
                                stop("No model samples object ('internal_obj') available")
@@ -1789,11 +1796,10 @@ MetaOrd_model <- R6::R6Class("MetaOrd_model",
                              ##
                              ## ---- Use fast Rcpp fn:
                              ##
-                             outs <- MetaOrdDTA:::R_fn_using_Rcpp_compute_NMA_comparisons_posthoc(
-                               trace_gq = trace_gq,
-                               n_thr = n_thr,
-                               test_names = test_names
-                             )
+                             outs <- MetaOrdDTA:::R_fn_using_Rcpp_compute_NMA_comparisons_posthoc( trace_gq = trace_gq,
+                                                                                                   n_thr = n_thr,
+                                                                                                   test_names = test_names,
+                                                                                                   relevant_thresholds = relevant_thresholds)
                              ##
                              return(outs)
                      
